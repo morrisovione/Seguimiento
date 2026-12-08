@@ -10,7 +10,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v11";
+  const STORAGE_KEY = "torre_control_seguimiento_v12";
 
   let supabaseClient = null;
   if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
