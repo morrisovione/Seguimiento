@@ -64,7 +64,7 @@
           <span id="avisoExcluidos" class="hidden px-2.5 py-0.5 text-xs font-bold bg-rose-900 text-rose-100 border border-rose-700 rounded"></span>
         </div>
         <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight mt-1">Torre de Control Anti-Fuga, Refresh de Ruta y Seguimiento</h1>
-        <p class="text-xs text-slate-300">Actualiza reordenamientos, bajas de solicitud, citas normalizadas de Claro/ETA, carritos y alertas de +2 horas.</p>
+        <p class="text-xs text-slate-300">Bolsa real de Claro (FEC_CITA, MOT, COMENT, COD_TEC) con referencia de carga ETA, carritos y alertas de +2 horas.</p>
       </div>
 
       <div class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 rounded-xl px-4 py-2.5">
@@ -86,13 +86,13 @@
     <section class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
         <div class="lg:col-span-4">
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">1. CSV ETA (Ruta / Refresh Operativo)</label>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">1. CSV ETA (Solo Referencia de Carga)</label>
           <input id="inputCsvEta" type="file" accept=".csv,.txt"
             class="block w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-900 file:text-white hover:file:bg-slate-700 cursor-pointer border border-slate-300 rounded-lg bg-slate-50" />
         </div>
 
         <div class="lg:col-span-4">
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">2. Archivo Bolsa Claro (.xlsx / .xls)</label>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">2. Archivo Bolsa Claro (.xlsx / .xls) — Bolsa Real</label>
           <input id="inputExcelBolsa" type="file" accept=".xlsx,.xls"
             class="block w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-700 file:text-white hover:file:bg-indigo-800 cursor-pointer border border-slate-300 rounded-lg bg-slate-50" />
         </div>
@@ -115,7 +115,7 @@
 
       <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
         <div id="mensajeImportacion" class="text-xs font-medium text-slate-700">
-          Listo. Sube el CSV de ETA y el archivo de Claro para hacer el refresh de órdenes, bajas y citas.
+          Listo. Sube el archivo de Bolsa Claro (.xlsx) como bolsa principal y opcionalmente el CSV de ETA como referencia de carga.
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -147,19 +147,19 @@
       <button type="button" data-filtro="EN_RUTA_INICIADA" class="kpi-card text-left bg-white p-3 rounded-xl border border-sky-300 shadow-sm hover:border-sky-500 transition">
         <div class="text-[10px] font-bold uppercase text-sky-700">En Ruta / Iniciada</div>
         <div id="kpiEnRutaIniciada" class="text-xl font-black text-sky-700 mt-0.5">0</div>
-        <div class="text-[10px] text-sky-700/80">En ejecución ETA</div>
+        <div class="text-[10px] text-sky-700/80">En carga ETA</div>
       </button>
 
       <button type="button" data-filtro="0+2" class="kpi-card text-left bg-white p-3 rounded-xl border border-amber-300 shadow-sm hover:border-amber-500 transition">
         <div class="text-[10px] font-bold uppercase text-amber-700">Ventana 0+2</div>
         <div id="kpiCeroDos" class="text-xl font-black text-amber-600 mt-0.5">0</div>
-        <div class="text-[10px] text-amber-700/80">Contrato ≤ 2d</div>
+        <div class="text-[10px] text-amber-700/80">Días ≤ 2d</div>
       </button>
 
       <button type="button" data-filtro="CITA_VENCIDA" class="kpi-card text-left bg-white p-3 rounded-xl border border-red-300 shadow-sm hover:border-red-500 transition">
         <div class="text-[10px] font-bold uppercase text-red-700">Citas Vencidas</div>
         <div id="kpiVencidas" class="text-xl font-black text-red-600 mt-0.5">0</div>
-        <div class="text-[10px] text-red-700/80">Prog. &lt; corte</div>
+        <div class="text-[10px] text-red-700/80">FEC_CITA &lt; corte</div>
       </button>
 
       <button type="button" data-filtro="CORCO" class="kpi-card text-left bg-white p-3 rounded-xl border border-purple-300 shadow-sm hover:border-purple-500 transition">
@@ -214,7 +214,7 @@
 
       <div id="timelineTecnicos" class="space-y-2 max-h-80 overflow-y-auto pr-1">
         <div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">
-          Sube el CSV de ETA para visualizar el avance y el carrito de cada cuadrilla.
+          Sube el archivo de Bolsa Claro para visualizar el avance y el carrito de cada cuadrilla.
         </div>
       </div>
     </section>
@@ -242,20 +242,20 @@
         <table class="w-full text-left border-collapse text-xs">
           <thead>
             <tr>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Orden (OT)</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Estado Ruta / Refresh</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Alertas / Estatus</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Técnico / Bolsa</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">F. Contrato / Prog.</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Solicitud / OT</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Estado Carga / Bolsa</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Alertas / Dilo</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Técnico (COD_TEC)</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Días / FEC_CITA</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Cliente / Ubicación</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Comentario / Motivo Baja</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Claro (MOT / COMENT)</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider text-right">Puente GAIA</th>
             </tr>
           </thead>
           <tbody id="tbodyOrdenes" class="divide-y divide-slate-200">
             <tr>
               <td colspan="8" class="py-10 text-center text-slate-500 font-medium">
-                No hay registros cargados todavía. Sube tu CSV de ETA o archivo de Claro arriba.
+                No hay registros cargados todavía. Sube tu archivo de Bolsa Claro (.xlsx) arriba.
               </td>
             </tr>
           </tbody>
