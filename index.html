@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Torre de Control Operativa | CONSTRUDEPORT</title>
+  <title>Torre de Control Operativa | Refresh en Tiempo Real</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
@@ -63,8 +63,8 @@
           <span id="estadoCruceExcel" class="px-2.5 py-0.5 text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 rounded">Excel Bolsa: Sin cargar</span>
           <span id="avisoExcluidos" class="hidden px-2.5 py-0.5 text-xs font-bold bg-rose-900 text-rose-100 border border-rose-700 rounded"></span>
         </div>
-        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight mt-1">Torre de Control Anti-Fuga, Avance de Ruta y Seguimiento Operativo</h1>
-        <p class="text-xs text-slate-300">Filtra motivos no ocupados (POI, FNAP, MECON, etc.), rastrea el carrito de cada cuadrilla y alerta si supera las 2 horas.</p>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight mt-1">Torre de Control Anti-Fuga, Refresh de Ruta y Seguimiento</h1>
+        <p class="text-xs text-slate-300">Actualiza reordenamientos, bajas de solicitud, citas normalizadas de Claro/ETA, carritos y alertas de +2 horas.</p>
       </div>
 
       <div class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 rounded-xl px-4 py-2.5">
@@ -86,7 +86,7 @@
     <section class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
         <div class="lg:col-span-4">
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">1. CSV ETA (Ruta, Técnicos y Estados)</label>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">1. CSV ETA (Ruta / Refresh Operativo)</label>
           <input id="inputCsvEta" type="file" accept=".csv,.txt"
             class="block w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-900 file:text-white hover:file:bg-slate-700 cursor-pointer border border-slate-300 rounded-lg bg-slate-50" />
         </div>
@@ -99,25 +99,28 @@
 
         <div class="lg:col-span-2">
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">3. Fecha Corte</label>
-          <input id="fechaCorteInput" type="date" value="2026-12-08"
+          <input id="fechaCorteInput" type="date"
             class="w-full px-2.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900" />
         </div>
 
-        <div class="lg:col-span-2">
-          <button id="btnReevaluar" type="button" class="w-full px-3 py-2 text-xs font-bold rounded-lg bg-slate-200 text-slate-900 hover:bg-slate-300 transition">
-            Recalcular
+        <div class="lg:col-span-2 flex gap-1.5">
+          <button id="btnReevaluar" type="button" class="flex-1 px-2.5 py-2 text-xs font-bold rounded-lg bg-slate-200 text-slate-900 hover:bg-slate-300 transition" title="Ejecutar refresh y barrido">
+            Refresh
+          </button>
+          <button id="btnCargarDesdeNube" type="button" class="flex-1 px-2.5 py-2 text-xs font-bold rounded-lg bg-sky-700 text-white hover:bg-sky-800 transition" title="Traer datos desde Supabase">
+            Leer Nube
           </button>
         </div>
       </div>
 
       <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
         <div id="mensajeImportacion" class="text-xs font-medium text-slate-700">
-          Sube el CSV de ETA y/o el Excel de bolsa para ver técnicos, órdenes en ruta/iniciadas, carritos y alertas de +2 horas.
+          Listo. Sube el CSV de ETA o el Excel de Claro para hacer el refresh de órdenes, bajas y citas.
         </div>
 
         <div class="flex flex-wrap gap-2">
           <button id="btnSincronizarNube" type="button" class="px-3 py-2 text-xs font-bold rounded-lg bg-blue-700 text-white hover:bg-blue-800 transition">
-            Sincronizar Supabase
+            Guardar en Supabase
           </button>
           <button id="btnDescargarExcelDepurado" type="button" class="px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition shadow-xs">
             Descargar Excel Seguimiento (.xlsx)
@@ -127,13 +130,19 @@
           </button>
         </div>
       </div>
+
+      <!-- Bitácora del último Refresh (bajas, nuevas, reordenadas y citas limpiadas) -->
+      <div id="panelRefreshLog" class="hidden mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
+        <div class="font-bold text-slate-900 mb-1">Último Refresh Operativo:</div>
+        <div id="detalleRefreshLog" class="space-y-1"></div>
+      </div>
     </section>
 
     <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
       <button type="button" data-filtro="TODAS" class="kpi-card kpi-activa text-left bg-white p-3 rounded-xl border border-slate-900 shadow-sm hover:shadow transition">
-        <div class="text-[10px] font-bold uppercase text-slate-500">Bolsa Útil</div>
+        <div class="text-[10px] font-bold uppercase text-slate-500">Bolsa Activa</div>
         <div id="kpiTotal" class="text-xl font-black text-slate-900 mt-0.5">0</div>
-        <div class="text-[10px] text-slate-500">Sin códigos excluidos</div>
+        <div class="text-[10px] text-slate-500">Vigentes / sin excluir</div>
       </button>
 
       <button type="button" data-filtro="EN_RUTA_INICIADA" class="kpi-card text-left bg-white p-3 rounded-xl border border-sky-300 shadow-sm hover:border-sky-500 transition">
@@ -166,10 +175,10 @@
         <div class="text-[10px] text-emerald-700/80">Cierre / Inst.</div>
       </button>
 
-      <button type="button" data-filtro="TALLER" class="kpi-card text-left bg-white p-3 rounded-xl border border-orange-300 shadow-sm hover:border-orange-500 transition">
-        <div class="text-[10px] font-bold uppercase text-orange-700">En Taller</div>
-        <div id="kpiTaller" class="text-xl font-black text-orange-600 mt-0.5">0</div>
-        <div class="text-[10px] text-orange-700/80">CDP63 / CDP52</div>
+      <button type="button" data-filtro="BAJADA_CORTE" class="kpi-card text-left bg-white p-3 rounded-xl border border-slate-400 shadow-sm hover:border-slate-600 transition">
+        <div class="text-[10px] font-bold uppercase text-slate-700">Quitadas / Bajas</div>
+        <div id="kpiBajas" class="text-xl font-black text-slate-700 mt-0.5">0</div>
+        <div class="text-[10px] text-slate-500">Fuera del corte</div>
       </button>
     </section>
 
@@ -180,11 +189,10 @@
             Seguimiento de Ruta y Avance del Carrito (06:00 - 20:00)
           </h2>
           <p class="text-xs text-slate-500">
-            El carrito rojo avanza con el tiempo y pulsa en alerta si una cuadrilla supera las <strong>2 horas</strong> sin avance o tiene alerta crítica.
+            El carrito rojo avanza con el tiempo, se actualiza con cada refresh y alerta si supera las <strong>2 horas</strong> sin avance o tiene alerta crítica.
           </p>
         </div>
 
-        <!-- Simulador de Hora para probar el avance del carrito -->
         <div class="flex flex-wrap items-center gap-2 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5">
           <span id="etiquetaHoraActiva" class="text-[11px] font-bold text-slate-700">Hora: Real</span>
           <input id="simuladorHoraInput" type="time" min="06:00" max="20:00"
@@ -207,7 +215,7 @@
 
       <div id="timelineTecnicos" class="space-y-2 max-h-80 overflow-y-auto pr-1">
         <div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">
-          Sube el CSV de ETA para visualizar el avance y el carrito de cada técnico/cuadrilla.
+          Sube el CSV de ETA para visualizar el avance y el carrito de cada cuadrilla.
         </div>
       </div>
     </section>
@@ -225,7 +233,7 @@
         <select id="filtroCdp" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white">
           <option value="TODOS">Todos los Técnicos / Bolsas (0)</option>
         </select>
-        <input id="buscadorInput" type="text" placeholder="Buscar OT, cliente, CDP, estado o MEMO..."
+        <input id="buscadorInput" type="text" placeholder="Buscar OT, cliente, CDP, estado o motivo de baja..."
           class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-slate-900" />
       </div>
     </section>
@@ -236,19 +244,19 @@
           <thead>
             <tr>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Orden (OT)</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Estado Ruta / ETA</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Alertas</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Estado Ruta / Refresh</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Alertas / Estatus</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Técnico / Bolsa</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">F. Contrato / Prog.</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Cliente / Ubicación</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Comentario MEMO</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Comentario / Motivo Baja</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider text-right">Puente GAIA</th>
             </tr>
           </thead>
           <tbody id="tbodyOrdenes" class="divide-y divide-slate-200">
             <tr>
               <td colspan="8" class="py-10 text-center text-slate-500 font-medium">
-                No hay registros cargados todavía. Sube tu CSV de ETA y/o tu Excel de bolsa arriba.
+                No hay registros cargados todavía. Sube tu CSV de ETA o Excel de Claro arriba.
               </td>
             </tr>
           </tbody>
@@ -270,7 +278,7 @@
         "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
         "ATELI", "FIWAY", "FPOS1", "EXCED"
       ];
-      const STORAGE_KEY = "torre_control_construdeport_v8";
+      const STORAGE_KEY = "torre_control_construdeport_v10";
 
       let supabaseClient = null;
       if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
@@ -281,6 +289,8 @@
       let filasExcelBolsa = [];
       let mapaExcelPorSol = new Map();
       let solicitudesExcluidasSet = new Set();
+      let ordenesActivas = [];
+      let ordenesBajasCorte = [];
       let ordenesEvaluadas = [];
       let matrizSeguimientoRows = [];
       let filtroActual = "TODAS";
@@ -293,6 +303,8 @@
       const btnHoraReal = document.getElementById("btnHoraReal");
       const etiquetaHoraActiva = document.getElementById("etiquetaHoraActiva");
       const mensajeImportacion = document.getElementById("mensajeImportacion");
+      const panelRefreshLog = document.getElementById("panelRefreshLog");
+      const detalleRefreshLog = document.getElementById("detalleRefreshLog");
       const estadoConexion = document.getElementById("estadoConexion");
       const estadoCruceExcel = document.getElementById("estadoCruceExcel");
       const avisoExcluidos = document.getElementById("avisoExcluidos");
@@ -300,6 +312,16 @@
       const filtroCdp = document.getElementById("filtroCdp");
       const buscadorInput = document.getElementById("buscadorInput");
       const badgeFiltroActual = document.getElementById("badgeFiltroActual");
+
+      function formatearFechaISO(dt) {
+        if (!dt || isNaN(dt.getTime())) return "";
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, "0");
+        const d = String(dt.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      }
+
+      fechaCorteInput.value = formatearFechaISO(new Date());
 
       function escaparHtml(str) {
         return String(str || "")
@@ -361,14 +383,6 @@
         return null;
       }
 
-      function formatearFechaISO(dt) {
-        if (!dt || isNaN(dt.getTime())) return "";
-        const y = dt.getFullYear();
-        const m = String(dt.getMonth() + 1).padStart(2, "0");
-        const d = String(dt.getDate()).padStart(2, "0");
-        return `${y}-${m}-${d}`;
-      }
-
       function obtenerFechaCorte() {
         const parsed = parsearFechaFlexible(fechaCorteInput.value);
         if (parsed) return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
@@ -425,7 +439,7 @@
           const cliente = obtenerValorColumna(r, ["CLIENTE", "Nombre"]);
           const distri = obtenerValorColumna(r, ["DISTRI"]);
           const depto = obtenerValorColumna(r, ["DEP", "Departamento"]);
-          const fecCitaDt = parsearFechaFlexible(obtenerValorColumna(r, ["FEC_CITA"]));
+          const fecCitaDt = parsearFechaFlexible(obtenerValorColumna(r, ["FEC_CITA", "FECHA_CITA", "FECHA_PROGRAMACION"]));
           const fecCitaISO = formatearFechaISO(fecCitaDt);
 
           if (!mapaExcelPorSol.has(solKey)) {
@@ -448,7 +462,7 @@
         }
 
         if (mapaExcelPorSol.size > 0 || filasExcluidasCount > 0) {
-          estadoCruceExcel.textContent = `Bolsa Útil: ${mapaExcelPorSol.size} sol. (${filasExcluidasCount} excluidas)`;
+          estadoCruceExcel.textContent = `Bolsa Claro: ${mapaExcelPorSol.size} sol. (${filasExcluidasCount} excluidas)`;
           estadoCruceExcel.className = "px-2.5 py-0.5 text-xs font-semibold bg-indigo-900/90 text-indigo-200 border border-indigo-700 rounded";
         } else {
           estadoCruceExcel.textContent = "Excel Bolsa: Sin cargar";
@@ -456,7 +470,7 @@
         }
 
         if (solicitudesExcluidasSet.size > 0) {
-          avisoExcluidos.textContent = `Advertencia: ${solicitudesExcluidasSet.size} sol. excluidas por motivos no ocupados (POI, FNAP, MECON, etc.)`;
+          avisoExcluidos.textContent = `Excluidas: ${solicitudesExcluidasSet.size} sol. por motivos no ocupados (POI, FNAP, MECON, etc.)`;
           avisoExcluidos.classList.remove("hidden");
         } else {
           avisoExcluidos.classList.add("hidden");
@@ -519,7 +533,10 @@
         const memo = obtenerValorColumna(fila, ["MEMO"]);
         const notas = obtenerValorColumna(fila, ["Notas"]);
         const razonSusp = obtenerValorColumna(fila, ["Razón de Suspension"]);
-        const fechaProgDt = parsearFechaFlexible(obtenerValorColumna(fila, ["Fecha Programación"])) || (cruceExcel ? cruceExcel.fecha_cita_dt : null);
+
+        // Fecha vigente: prioriza ETA si viene; si se subió Excel nuevo de Claro con FEC_CITA vigente, se toma esa fecha
+        const fechaEtaDt = parsearFechaFlexible(obtenerValorColumna(fila, ["Fecha Programación", "Fecha", "Fecha Ruta"]));
+        const fechaProgDt = fechaEtaDt || (cruceExcel ? cruceExcel.fecha_cita_dt : null);
         const fechaProgStr = formatearFechaISO(fechaProgDt) || obtenerValorColumna(fila, ["Fecha Programación"]);
         const fechaContratoStr = obtenerValorColumna(fila, ["Fecha Contrato"]);
         const inicioHora = obtenerValorColumna(fila, ["Inicio"]);
@@ -533,11 +550,15 @@
         const textoAnalisis = `${memo} ${notas} ${razonSusp} ${subTipo} ${cruceExcel ? cruceExcel.motivo_excel : ""}`.toUpperCase();
         const fechaContrato = parsearFechaFlexible(fechaContratoStr);
 
+        // Limpia CITA_VENCIDA automáticamente si la fecha nueva ya no está vencida
         const alertas = [];
         if (estadoRuta === "EN RUTA" || estadoRuta === "INICIADA") alertas.push("EN_RUTA_INICIADA");
         if (textoAnalisis.includes("CORCO")) alertas.push("CORCO");
         if (textoAnalisis.includes("LISTO")) alertas.push("LISTO");
-        if (fechaProgDt && fechaProgDt < fechaCorte) alertas.push("CITA_VENCIDA");
+
+        if (fechaProgDt && fechaProgDt.getTime() < fechaCorte.getTime()) {
+          alertas.push("CITA_VENCIDA");
+        }
 
         let diasContrato = null;
         if (fechaContrato) {
@@ -585,9 +606,9 @@
         };
       }
 
-      function construirMatrizSeguimiento(ordenesEta, fechaCorte) {
+      function construirMatrizSeguimiento(ordenesVigentes, bajasCorte, fechaCorte) {
         const mapaEtaPorSol = new Map();
-        for (const o of ordenesEta) {
+        for (const o of ordenesVigentes) {
           mapaEtaPorSol.set(o.numero_solicitud, o);
         }
 
@@ -604,7 +625,7 @@
           const fecCitaDt = (et && et.fecha_prog_dt) || (ex && ex.fecha_cita_dt) || null;
           const fecCitaISO = formatearFechaISO(fecCitaDt);
 
-          let diloAuto = "SIN CITA";
+          let diloAuto = "CITA ACTUAL / SIN VENCER";
           if (fecCitaISO) {
             if (fecCitaISO === corteISO) diloAuto = "CITA HOY";
             else if (fecCitaDt < fechaCorte) diloAuto = "CITA VENCIDA";
@@ -621,7 +642,7 @@
           }
 
           const alertasEta = et ? et.alertas.filter((a) => a !== "EN_RUTA_INICIADA") : [];
-          let alertaOperativa = "OK";
+          let alertaOperativa = "NORMAL";
           if (et && et.razon_suspension) {
             alertaOperativa = `SUSPENDIDA: ${et.razon_suspension}`;
           } else if (alertasEta.includes("CORCO") || alertasEta.includes("LISTO")) {
@@ -659,13 +680,33 @@
           });
         }
 
+        // Incluir las órdenes quitadas/bajadas del nuevo corte de ETA para trazabilidad
+        for (const baj of bajasCorte) {
+          filas.push({
+            N_SOL: baj.numero_solicitud,
+            TIENE_TECNICO: baj.tiene_tecnico_cdp ? `SI (${baj.cuadrilla_cdp})` : `NO (${baj.cuadrilla_cdp})`,
+            TEC_ASIGNADO: baj.cuadrilla_cdp,
+            ESTADO_RUTA_ETA: "FUERA DEL CORTE",
+            ESTADO_ETA_RAW: "Bajada de ETA",
+            ALERTA_OPERATIVA: "QUITADA EN NUEVO ETA",
+            ESTADO_CRUCE: "BAJA DE RUTA",
+            DILO_AUTO: baj.fecha_programacion === corteISO ? "CITA HOY" : "REVISAR BAJA",
+            OP: baj.op_excel || "",
+            DIAS: baj.dias_excel !== "" ? baj.dias_excel : "",
+            FEC_CITA: baj.fecha_programacion || "",
+            CLIENTE: baj.cliente,
+            MOTIVO_BOLSA: baj.motivo_excel || "",
+            COMENTARIO_MEMO: baj.motivo_baja
+          });
+        }
+
         filas.sort((a, b) => {
-          const rankRuta = (s) => (s === "EN RUTA" ? 0 : s === "INICIADA" ? 1 : 2);
+          const rankRuta = (s) => (s === "EN RUTA" ? 0 : s === "INICIADA" ? 1 : s === "FUERA DEL CORTE" ? 3 : 2);
           const rA = rankRuta(a.ESTADO_RUTA_ETA);
           const rB = rankRuta(b.ESTADO_RUTA_ETA);
           if (rA !== rB) return rA - rB;
-          const pA = a.ALERTA_OPERATIVA === "OK" ? 1 : 0;
-          const pB = b.ALERTA_OPERATIVA === "OK" ? 1 : 0;
+          const pA = a.ALERTA_OPERATIVA === "NORMAL" ? 1 : 0;
+          const pB = b.ALERTA_OPERATIVA === "NORMAL" ? 1 : 0;
           if (pA !== pB) return pA - pB;
           return String(a.N_SOL).localeCompare(String(b.N_SOL));
         });
@@ -673,9 +714,10 @@
         return filas;
       }
 
-      function procesarTodo() {
+      function ejecutarRefresh(sincronizarNube = false, origenRefresh = "manual") {
         const fechaCorte = obtenerFechaCorte();
-        const mapaSinDuplicados = new Map();
+        const mapaPrevioPorOt = new Map(ordenesActivas.map((o) => [o.orden_trabajo, o]));
+        const mapaNuevoPorOt = new Map();
         let totalAlmuerzos = 0;
 
         filasCsvEta.forEach((fila, idx) => {
@@ -685,14 +727,64 @@
             return;
           }
           if (!ev.es_valida) return;
-          mapaSinDuplicados.set(ev.orden_trabajo, ev);
+
+          const previa = mapaPrevioPorOt.get(ev.orden_trabajo);
+          const esNueva = origenRefresh === "csv_eta" && mapaPrevioPorOt.size > 0 && !previa;
+          const cambioPosicion = previa && previa.orden_index !== ev.orden_index;
+          const cambioEstado = previa && (previa.estado_ruta !== ev.estado_ruta || previa.cuadrilla_cdp !== ev.cuadrilla_cdp);
+          const limpioVencida = previa && previa.alertas.includes("CITA_VENCIDA") && !ev.alertas.includes("CITA_VENCIDA");
+
+          mapaNuevoPorOt.set(ev.orden_trabajo, {
+            ...ev,
+            es_nueva_en_refresh: Boolean(esNueva),
+            cambio_posicion: Boolean(cambioPosicion),
+            cambio_estado: Boolean(cambioEstado),
+            limpio_vencida: Boolean(limpioVencida)
+          });
         });
 
-        ordenesEvaluadas = Array.from(mapaSinDuplicados.values()).sort(
-          (a, b) => b.alertas.length - a.alertas.length
-        );
+        // Detectar solicitudes/OTs que estaban antes y ya NO vienen en el nuevo CSV de ETA
+        const bajasDetectadas = [];
+        if (origenRefresh === "csv_eta" && filasCsvEta.length > 0 && mapaPrevioPorOt.size > 0) {
+          for (const [otPrev, objPrev] of mapaPrevioPorOt.entries()) {
+            if (!mapaNuevoPorOt.has(otPrev)) {
+              bajasDetectadas.push({
+                ...objPrev,
+                estado_ruta: "FUERA DEL CORTE",
+                estado_eta_raw: "No en nuevo ETA",
+                alertas: ["BAJADA_CORTE"],
+                es_critica: true,
+                motivo_baja: `Baja en refresh ETA: ya no figura en el archivo cargado (posible cierre, reasignación o reprogramación). Antes: ${objPrev.estado_ruta} en ${objPrev.cuadrilla_cdp}.`
+              });
+            }
+          }
+        }
 
-        matrizSeguimientoRows = construirMatrizSeguimiento(ordenesEvaluadas, fechaCorte);
+        ordenesActivas = Array.from(mapaNuevoPorOt.values()).sort(
+          (a, b) => (b.es_nueva_en_refresh ? 1 : 0) - (a.es_nueva_en_refresh ? 1 : 0) || b.alertas.length - a.alertas.length
+        );
+        ordenesBajasCorte = bajasDetectadas;
+        ordenesEvaluadas = [...ordenesActivas, ...ordenesBajasCorte];
+
+        matrizSeguimientoRows = construirMatrizSeguimiento(ordenesActivas, ordenesBajasCorte, fechaCorte);
+
+        const nuevasCount = ordenesActivas.filter((o) => o.es_nueva_en_refresh).length;
+        const reordenadasCount = ordenesActivas.filter((o) => o.cambio_posicion).length;
+        const cambiosEstadoCount = ordenesActivas.filter((o) => o.cambio_estado).length;
+        const citasLimpiadasCount = ordenesActivas.filter((o) => o.limpio_vencida).length;
+
+        if (origenRefresh === "csv_eta" || origenRefresh === "excel_bolsa" || bajasDetectadas.length > 0 || citasLimpiadasCount > 0) {
+          panelRefreshLog.classList.remove("hidden");
+          const ejemplosBajas = bajasDetectadas
+            .slice(0, 5)
+            .map((b) => `<span class="font-mono font-bold text-rose-800">${escaparHtml(b.numero_solicitud)} (${escaparHtml(b.cuadrilla_cdp)})</span>`)
+            .join(", ");
+
+          detalleRefreshLog.innerHTML = `
+            <div>• <strong>Vigentes:</strong> ${ordenesActivas.length} · <strong>Nuevas:</strong> ${nuevasCount} · <strong>Reordenadas/en punta:</strong> ${reordenadasCount} · <strong>Cambios estado/CDP:</strong> ${cambiosEstadoCount}</div>
+            <div>• <strong>Citas normalizadas (sin vencida):</strong> ${citasLimpiadasCount} · <strong>Quitadas/Bajas del corte:</strong> ${bajasDetectadas.length}${ejemplosBajas ? ` (${ejemplosBajas})` : ""}</div>
+          `;
+        }
 
         try {
           localStorage.setItem(
@@ -710,7 +802,12 @@
         actualizarKPIs();
         renderizarSeguimientoRuta();
         renderizarTabla();
-        return { totalAlmuerzos };
+
+        if (sincronizarNube && supabaseClient && ordenesEvaluadas.length) {
+          sincronizarSupabase(true);
+        }
+
+        return { totalAlmuerzos, nuevasCount, bajasCount: bajasDetectadas.length, citasLimpiadasCount };
       }
 
       function actualizarSelectorCdp() {
@@ -731,13 +828,13 @@
       }
 
       function actualizarKPIs() {
-        document.getElementById("kpiTotal").textContent = ordenesEvaluadas.length;
-        document.getElementById("kpiEnRutaIniciada").textContent = ordenesEvaluadas.filter((o) => o.alertas.includes("EN_RUTA_INICIADA")).length;
-        document.getElementById("kpiCeroDos").textContent = ordenesEvaluadas.filter((o) => o.alertas.includes("0+2")).length;
-        document.getElementById("kpiVencidas").textContent = ordenesEvaluadas.filter((o) => o.alertas.includes("CITA_VENCIDA")).length;
-        document.getElementById("kpiCorco").textContent = ordenesEvaluadas.filter((o) => o.alertas.includes("CORCO")).length;
-        document.getElementById("kpiListo").textContent = ordenesEvaluadas.filter((o) => o.alertas.includes("LISTO")).length;
-        document.getElementById("kpiTaller").textContent = ordenesEvaluadas.filter((o) => o.alertas.includes("TALLER")).length;
+        document.getElementById("kpiTotal").textContent = ordenesActivas.length;
+        document.getElementById("kpiEnRutaIniciada").textContent = ordenesActivas.filter((o) => o.alertas.includes("EN_RUTA_INICIADA")).length;
+        document.getElementById("kpiCeroDos").textContent = ordenesActivas.filter((o) => o.alertas.includes("0+2")).length;
+        document.getElementById("kpiVencidas").textContent = ordenesActivas.filter((o) => o.alertas.includes("CITA_VENCIDA")).length;
+        document.getElementById("kpiCorco").textContent = ordenesActivas.filter((o) => o.alertas.includes("CORCO")).length;
+        document.getElementById("kpiListo").textContent = ordenesActivas.filter((o) => o.alertas.includes("LISTO")).length;
+        document.getElementById("kpiBajas").textContent = ordenesBajasCorte.length;
       }
 
       function renderizarSeguimientoRuta() {
@@ -751,8 +848,8 @@
           ? `Hora Simulada: ${hh}:${mm}`
           : `Hora Real: ${hh}:${mm}`;
 
-        if (!ordenesEvaluadas.length) {
-          cont.innerHTML = `<div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">Sube el CSV de ETA para visualizar el avance y el carrito de cada técnico/cuadrilla.</div>`;
+        if (!ordenesActivas.length) {
+          cont.innerHTML = `<div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">Sube el CSV de ETA para visualizar el avance y el carrito de cada cuadrilla.</div>`;
           return;
         }
 
@@ -761,7 +858,7 @@
         const rangoHoras = horaFinDia - horaInicioDia;
 
         const grupos = new Map();
-        for (const o of ordenesEvaluadas) {
+        for (const o of ordenesActivas) {
           const clave = o.cuadrilla_cdp || "SIN_ASIGNAR";
           if (!grupos.has(clave)) grupos.set(clave, []);
           grupos.get(clave).push(o);
@@ -781,7 +878,7 @@
 
         const filasHtml = Array.from(grupos.entries())
           .sort((a, b) => b[1].length - a[1].length)
-          .slice(0, 35)
+          .slice(0, 40)
           .map(([cdp, items]) => {
             const total = items.length;
             const atendidas = items.filter(
@@ -911,6 +1008,9 @@
       }
 
       function renderizarEstadoRuta(orden) {
+        if (orden.estado_ruta === "FUERA DEL CORTE") {
+          return `<span class="badge-alerta bg-slate-700 text-white">FUERA DEL CORTE</span>`;
+        }
         if (orden.estado_ruta === "EN RUTA") {
           return `<span class="badge-alerta bg-indigo-600 text-white">EN RUTA</span>`;
         }
@@ -922,17 +1022,35 @@
 
       function renderizarBadges(orden) {
         const alertas = (orden.alertas || []).filter((a) => a !== "EN_RUTA_INICIADA");
-        if (!alertas.length) {
-          return `<span class="badge-alerta bg-emerald-50 text-emerald-700 border border-emerald-200">EN CONTROL</span>`;
+        const tags = [];
+
+        if (orden.es_nueva_en_refresh) {
+          tags.push(`<span class="badge-alerta bg-cyan-100 text-cyan-900 border border-cyan-300 mr-1 mb-1">NUEVA EN ETA</span>`);
         }
+        if (orden.cambio_posicion) {
+          tags.push(`<span class="badge-alerta bg-amber-50 text-amber-800 border border-amber-200 mr-1 mb-1">REORDENADA</span>`);
+        }
+        if (orden.limpio_vencida) {
+          tags.push(`<span class="badge-alerta bg-emerald-100 text-emerald-900 border border-emerald-300 mr-1 mb-1">CITA ACTUALIZADA</span>`);
+        }
+
+        if (!alertas.length) {
+          if (!tags.length) {
+            return `<span class="badge-alerta bg-emerald-50 text-emerald-700 border border-emerald-200">NORMAL</span>`;
+          }
+          return tags.join("");
+        }
+
         const estilos = {
           "0+2": "bg-amber-100 text-amber-900 border border-amber-300",
           "CITA_VENCIDA": "bg-red-100 text-red-900 border border-red-300",
           "CORCO": "bg-purple-100 text-purple-900 border border-purple-300",
           "LISTO": "bg-emerald-100 text-emerald-900 border border-emerald-300",
-          "TALLER": "bg-orange-100 text-orange-900 border border-orange-300"
+          "TALLER": "bg-orange-100 text-orange-900 border border-orange-300",
+          "BAJADA_CORTE": "bg-rose-100 text-rose-900 border border-rose-300"
         };
-        return alertas
+
+        return tags.join("") + alertas
           .map((a) => `<span class="badge-alerta ${estilos[a] || "bg-slate-200 text-slate-800"} mr-1 mb-1">${escaparHtml(a.replace("_", " "))}</span>`)
           .join("");
       }
@@ -942,11 +1060,20 @@
         const cdpSel = filtroCdp.value;
 
         const filtradas = ordenesEvaluadas.filter((o) => {
-          if (filtroActual === "SOLO_ALERTAS" && !o.es_critica) return false;
-          if (!["TODAS", "SOLO_ALERTAS"].includes(filtroActual) && !o.alertas.includes(filtroActual)) return false;
+          if (filtroActual === "BAJADA_CORTE") {
+            if (o.estado_ruta !== "FUERA DEL CORTE") return false;
+          } else if (filtroActual === "TODAS") {
+            if (o.estado_ruta === "FUERA DEL CORTE") return false;
+          } else if (filtroActual === "SOLO_ALERTAS") {
+            if (!o.es_critica || o.estado_ruta === "FUERA DEL CORTE") return false;
+          } else {
+            if (o.estado_ruta === "FUERA DEL CORTE" || !o.alertas.includes(filtroActual)) return false;
+          }
+
           if (cdpSel !== "TODOS" && o.cuadrilla_cdp !== cdpSel) return false;
           if (q) {
-            const bloque = `${o.orden_trabajo} ${o.cliente} ${o.cuadrilla_cdp} ${o.estado_ruta} ${o.estado_eta_raw} ${o.memo_resumen}`.toUpperCase();
+            const motivoBaja = o.motivo_baja || "";
+            const bloque = `${o.orden_trabajo} ${o.cliente} ${o.cuadrilla_cdp} ${o.estado_ruta} ${o.estado_eta_raw} ${o.memo_resumen} ${motivoBaja}`.toUpperCase();
             if (!bloque.includes(q)) return false;
           }
           return true;
@@ -961,7 +1088,10 @@
 
         tbodyOrdenes.innerHTML = filtradas
           .map((o) => {
-            const fondoFila = o.estado_ruta === "EN RUTA" || o.estado_ruta === "INICIADA"
+            const esBaja = o.estado_ruta === "FUERA DEL CORTE";
+            const fondoFila = esBaja
+              ? "bg-slate-100/90 hover:bg-slate-200/70"
+              : o.estado_ruta === "EN RUTA" || o.estado_ruta === "INICIADA"
               ? "bg-indigo-50/40 hover:bg-indigo-50/80"
               : o.alertas.includes("CITA_VENCIDA")
               ? "bg-red-50/50 hover:bg-red-50"
@@ -973,11 +1103,13 @@
               ? `<span class="block text-[10px] font-bold text-emerald-700">Técnico asignado</span>`
               : `<span class="block text-[10px] text-slate-400">Bolsa / sin CDP</span>`;
 
+            const comentarioMostrar = esBaja ? o.motivo_baja : o.memo_resumen;
+
             return `
               <tr class="${fondoFila} transition">
                 <td class="py-2.5 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">${escaparHtml(o.orden_trabajo)}</td>
                 <td class="py-2.5 px-3 whitespace-nowrap">${renderizarEstadoRuta(o)}</td>
-                <td class="py-2.5 px-3 min-w-[130px]">${renderizarBadges(o)}</td>
+                <td class="py-2.5 px-3 min-w-[140px]">${renderizarBadges(o)}</td>
                 <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
                   ${escaparHtml(o.cuadrilla_cdp)}
                   ${marcaTec}
@@ -990,8 +1122,8 @@
                   <div class="font-semibold text-slate-900 truncate" title="${escaparHtml(o.cliente)}">${escaparHtml(o.cliente)}</div>
                   <div class="text-[11px] text-slate-500 truncate">${escaparHtml(o.ubicacion)}</div>
                 </td>
-                <td class="py-2.5 px-3 max-w-[250px]">
-                  <div class="text-slate-800 line-clamp-2" title="${escaparHtml(o.memo_resumen)}">${escaparHtml(o.memo_resumen)}</div>
+                <td class="py-2.5 px-3 max-w-[270px]">
+                  <div class="${esBaja ? "text-rose-900 font-medium" : "text-slate-800"} line-clamp-2" title="${escaparHtml(comentarioMostrar)}">${escaparHtml(comentarioMostrar)}</div>
                 </td>
                 <td class="py-2.5 px-3 text-right whitespace-nowrap">
                   <button type="button" onclick="encolarConsultaGaia('${escaparHtml(o.numero_solicitud)}', '${escaparHtml(o.cuadrilla_cdp)}')"
@@ -1015,18 +1147,62 @@
           if (error) throw error;
           estadoConexion.textContent = "Supabase Online · Tiempo Real";
           estadoConexion.className = "px-2.5 py-0.5 text-xs font-semibold bg-emerald-900/80 text-emerald-300 border border-emerald-700 rounded";
+
+          supabaseClient
+            .channel("eta-live-updates")
+            .on("postgres_changes", { event: "*", schema: "public", table: "ordenes_operativas" }, () => {
+              cargarDesdeSupabase(true);
+            })
+            .subscribe();
         } catch (err) {
           estadoConexion.textContent = "Respaldo Local Activo";
           estadoConexion.className = "px-2.5 py-0.5 text-xs font-semibold bg-amber-900/80 text-amber-200 border border-amber-700 rounded";
         }
       }
 
-      async function sincronizarSupabase() {
-        if (!supabaseClient || !ordenesEvaluadas.length) {
-          alert("Primero carga un archivo CSV de ETA.");
+      async function cargarDesdeSupabase(silencioso = false) {
+        if (!supabaseClient) {
+          if (!silencioso) alert("Configura Supabase en config.js para leer desde la nube.");
           return;
         }
-        mensajeImportacion.textContent = "Sincronizando bolsa útil con Supabase...";
+        if (!silencioso) mensajeImportacion.textContent = "Descargando última foto desde Supabase...";
+        try {
+          const { data, error } = await supabaseClient
+            .from("ordenes_operativas")
+            .select("*")
+            .order("updated_at", { ascending: false })
+            .limit(1000);
+
+          if (error) throw error;
+          if (!data || !data.length) {
+            if (!silencioso) mensajeImportacion.textContent = "No hay órdenes en Supabase todavía.";
+            return;
+          }
+
+          filasCsvEta = data.map((row) => ({
+            "Orden de Trabajo": row.orden_trabajo,
+            "Identificador Tecnico": row.cuadrilla,
+            "Estado": row.estado_eta,
+            "Nombre": row.cliente,
+            "MEMO": row.observacion_eta,
+            "Fecha Programación": row.fecha_programacion || fechaCorteInput.value,
+            "Inicio": row.inicio_hora || "",
+            "Finalización": row.fin_hora || ""
+          }));
+
+          ejecutarRefresh(false, "nube");
+          mensajeImportacion.textContent = `Nube sincronizada: ${ordenesActivas.length} órdenes vigentes refrescadas.`;
+        } catch (err) {
+          if (!silencioso) mensajeImportacion.textContent = "Aviso al leer nube: " + err.message;
+        }
+      }
+
+      async function sincronizarSupabase(silencioso = false) {
+        if (!supabaseClient || !ordenesEvaluadas.length) {
+          if (!silencioso) alert("Primero carga un archivo CSV de ETA o Excel de Claro.");
+          return;
+        }
+        if (!silencioso) mensajeImportacion.textContent = "Sincronizando refresh con Supabase...";
         try {
           const lotes = ordenesEvaluadas.map((o) => ({
             numero_solicitud: o.numero_solicitud,
@@ -1034,7 +1210,7 @@
             cuadrilla: o.cuadrilla_cdp,
             estado_eta: `${o.estado_ruta} (${o.estado_eta_raw})`,
             cliente: o.cliente,
-            observacion_eta: o.memo_resumen,
+            observacion_eta: o.estado_ruta === "FUERA DEL CORTE" ? o.motivo_baja : o.memo_resumen,
             alertas: o.alertas.join(","),
             prioridad: o.es_critica ? "ALTA" : "NORMAL"
           }));
@@ -1044,9 +1220,13 @@
             .upsert(lotes, { onConflict: "orden_trabajo" });
 
           if (error) throw error;
-          mensajeImportacion.textContent = `Sincronización completada: ${lotes.length} órdenes útiles actualizadas en Supabase.`;
+          if (!silencioso) {
+            mensajeImportacion.textContent = `Refresh guardado en Supabase: ${lotes.length} registros actualizados.`;
+          }
         } catch (err) {
-          mensajeImportacion.textContent = `Datos guardados en tu navegador. Aviso Supabase: ${err.message}`;
+          if (!silencioso) {
+            mensajeImportacion.textContent = `Datos guardados en tu navegador. Aviso Supabase: ${err.message}`;
+          }
         }
       }
 
@@ -1086,7 +1266,7 @@
 
       function descargarExcelDepurado() {
         if (!matrizSeguimientoRows.length) {
-          alert("Primero sube el CSV de ETA o el Excel de bolsa para generar la matriz de seguimiento.");
+          alert("Primero sube el CSV de ETA o el Excel de Claro para generar la matriz de seguimiento.");
           return;
         }
         if (!window.XLSX) {
@@ -1116,13 +1296,13 @@
 
         const ws = {};
         ws["A1"] = {
-          v: "CONSTRUDEPORT — MATRIZ DE SEGUIMIENTO OPERATIVO (SIN MOTIVOS EXCLUIDOS)",
+          v: "CONSTRUDEPORT — MATRIZ DE SEGUIMIENTO OPERATIVO (REFRESH ACTUALIZADO)",
           t: "s",
           s: { font: { name: "Calibri", sz: 13, bold: true, color: { rgb: "0F172A" } } }
         };
 
         ws["A2"] = {
-          v: `Corte: ${fechaHoraCorte} | Excluidos: POI, FNAP, MECON, FIPTV, ATELI, CIFIN, COMER, etc. | Alerta de tiempo: > 2h`,
+          v: `Corte: ${fechaHoraCorte} | Citas normalizadas sin vencida | Bajas de corte marcadas | Alerta tiempo: > 2h`,
           t: "s",
           s: { font: { name: "Calibri", sz: 9, italic: true, color: { rgb: "334155" } } }
         };
@@ -1154,6 +1334,9 @@
           } else if (rutaVal === "INICIADA") {
             rutaFill = "E0F2FE";
             rutaText = "0369A1";
+          } else if (rutaVal === "FUERA DEL CORTE") {
+            rutaFill = "E2E8F0";
+            rutaText = "1E293B";
           }
 
           let alertaFill = "DCFCE7";
@@ -1161,7 +1344,7 @@
           if (alertaVal.startsWith("INYECTAR")) {
             alertaFill = "FEF3C7";
             alertaText = "92400E";
-          } else if (alertaVal.startsWith("SUSPENDIDA") || alertaVal.includes("VENCIDA") || alertaVal.includes("CORCO")) {
+          } else if (alertaVal.startsWith("SUSPENDIDA") || alertaVal.includes("VENCIDA") || alertaVal.includes("CORCO") || alertaVal.includes("QUITADA")) {
             alertaFill = "FEE2E2";
             alertaText = "991B1B";
           } else if (alertaVal.includes("0+2") || alertaVal.includes("LISTO")) {
@@ -1194,9 +1377,9 @@
         ws["!ref"] = `A1:${ultimaColLetra}${ultimaFila}`;
         ws["!autofilter"] = { ref: `A${filaHeader}:${ultimaColLetra}${ultimaFila}` };
         ws["!cols"] = [
-          { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 16 }, { wch: 15 },
-          { wch: 26 }, { wch: 20 }, { wch: 14 }, { wch: 8 }, { wch: 9 },
-          { wch: 13 }, { wch: 34 }, { wch: 14 }, { wch: 42 }
+          { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 18 }, { wch: 16 },
+          { wch: 26 }, { wch: 20 }, { wch: 18 }, { wch: 8 }, { wch: 9 },
+          { wch: 13 }, { wch: 34 }, { wch: 14 }, { wch: 52 }
         ];
 
         const wb = XLSX.utils.book_new();
@@ -1223,16 +1406,16 @@
         const archivo = e.target.files[0];
         if (!archivo) return;
 
-        mensajeImportacion.textContent = `Leyendo CSV ETA: ${archivo.name}...`;
+        mensajeImportacion.textContent = `Ejecutando refresh con CSV ETA: ${archivo.name}...`;
         Papa.parse(archivo, {
           header: true,
           skipEmptyLines: "greedy",
           delimitersToGuess: [",", ";", "\t", "|"],
           complete: (res) => {
             filasCsvEta = res.data || [];
-            const { totalAlmuerzos } = procesarTodo();
-            const enRutaIni = ordenesEvaluadas.filter((o) => o.alertas.includes("EN_RUTA_INICIADA")).length;
-            mensajeImportacion.innerHTML = `<strong>${escaparHtml(archivo.name)}</strong> cargado: <strong>${ordenesEvaluadas.length}</strong> órdenes útiles (${totalAlmuerzos} almuerzos separados), <strong>${enRutaIni}</strong> en ruta/iniciadas.`;
+            const { totalAlmuerzos, nuevasCount, bajasCount, citasLimpiadasCount } = ejecutarRefresh(true, "csv_eta");
+            const enRutaIni = ordenesActivas.filter((o) => o.alertas.includes("EN_RUTA_INICIADA")).length;
+            mensajeImportacion.innerHTML = `<strong>${escaparHtml(archivo.name)}</strong> refrescado: <strong>${ordenesActivas.length}</strong> activas (${nuevasCount} nuevas, ${bajasCount} bajas, ${citasLimpiadasCount} citas limpiadas, ${totalAlmuerzos} almuerzos), <strong>${enRutaIni}</strong> en ruta/iniciadas.`;
           },
           error: (err) => {
             mensajeImportacion.textContent = "Error al leer CSV: " + err.message;
@@ -1244,7 +1427,7 @@
         const archivo = e.target.files[0];
         if (!archivo) return;
 
-        mensajeImportacion.textContent = `Leyendo Excel Bolsa: ${archivo.name}...`;
+        mensajeImportacion.textContent = `Actualizando con Excel Claro: ${archivo.name}...`;
         const reader = new FileReader();
         reader.onload = (evt) => {
           try {
@@ -1253,8 +1436,8 @@
             const primeraHoja = workbook.SheetNames[0];
             filasExcelBolsa = XLSX.utils.sheet_to_json(workbook.Sheets[primeraHoja], { defval: "" });
             indexarExcelBolsa(filasExcelBolsa);
-            procesarTodo();
-            mensajeImportacion.innerHTML = `<strong>${escaparHtml(archivo.name)}</strong> depurado: <strong>${mapaExcelPorSol.size}</strong> solicitudes útiles y <strong>${solicitudesExcluidasSet.size}</strong> excluidas por motivos no ocupados.`;
+            const { citasLimpiadasCount } = ejecutarRefresh(true, "excel_bolsa");
+            mensajeImportacion.innerHTML = `<strong>${escaparHtml(archivo.name)}</strong> aplicado: <strong>${mapaExcelPorSol.size}</strong> útiles, <strong>${solicitudesExcluidasSet.size}</strong> excluidas y <strong>${citasLimpiadasCount}</strong> citas vencidas normalizadas.`;
           } catch (err) {
             mensajeImportacion.textContent = "Error al leer Excel: " + err.message;
           }
@@ -1263,8 +1446,7 @@
       });
 
       simuladorHoraInput.addEventListener("change", (e) => {
-        const dec = horaADecimal(e.target.value);
-        horaSimuladaDecimal = dec;
+        horaSimuladaDecimal = horaADecimal(e.target.value);
         renderizarSeguimientoRuta();
       });
 
@@ -1276,10 +1458,12 @@
 
       document.getElementById("btnReevaluar").addEventListener("click", () => {
         indexarExcelBolsa(filasExcelBolsa);
-        procesarTodo();
+        ejecutarRefresh(true, "manual");
+        mensajeImportacion.textContent = `Refresh ejecutado con fecha de corte ${fechaCorteInput.value}.`;
       });
 
-      document.getElementById("btnSincronizarNube").addEventListener("click", sincronizarSupabase);
+      document.getElementById("btnCargarDesdeNube").addEventListener("click", () => cargarDesdeSupabase(false));
+      document.getElementById("btnSincronizarNube").addEventListener("click", () => sincronizarSupabase(false));
       document.getElementById("btnDescargarExcelDepurado").addEventListener("click", descargarExcelDepurado);
       document.getElementById("btnDescargarSeguimientoCsv").addEventListener("click", descargarSeguimientoCsv);
 
@@ -1296,7 +1480,7 @@
       buscadorInput.addEventListener("input", renderizarTabla);
 
       setInterval(() => {
-        if (ordenesEvaluadas.length && horaSimuladaDecimal === null) {
+        if (ordenesActivas.length && horaSimuladaDecimal === null) {
           renderizarSeguimientoRuta();
         }
       }, 60000);
@@ -1305,18 +1489,14 @@
       if (previoRaw) {
         try {
           const previo = JSON.parse(previoRaw);
-          if (previo.fechaCorte) fechaCorteInput.value = previo.fechaCorte;
           if (Array.isArray(previo.filasExcelBolsa) && previo.filasExcelBolsa.length) {
             filasExcelBolsa = previo.filasExcelBolsa;
             indexarExcelBolsa(filasExcelBolsa);
           }
           if (Array.isArray(previo.filasCsvEta) && previo.filasCsvEta.length) {
             filasCsvEta = previo.filasCsvEta;
-            procesarTodo();
-            mensajeImportacion.textContent = `Sesión restaurada (${ordenesEvaluadas.length} órdenes útiles en seguimiento).`;
-          } else if (filasExcelBolsa.length) {
-            procesarTodo();
-            mensajeImportacion.textContent = `Bolsa Excel restaurada (${mapaExcelPorSol.size} solicitudes útiles listas para exportar).`;
+            ejecutarRefresh(false, "restauracion");
+            mensajeImportacion.textContent = `Sesión restaurada al ${fechaCorteInput.value} (${ordenesActivas.length} órdenes activas).`;
           }
         } catch (_) {}
       }
