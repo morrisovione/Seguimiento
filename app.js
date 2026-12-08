@@ -1656,15 +1656,21 @@
     const enterOviBtn = document.getElementById("btnEntrarOviOne");
     const badgeUser = document.getElementById("badgeUsuarioActivo");
 
-    function entrar(user) {
-      try { sessionStorage.setItem("torre_control_usuario_activo_v1", user); } catch (_) {}
+   function entrar(user) {
+      try {
+        sessionStorage.setItem("torre_control_usuario_activo_v1", user);
+      } catch (_) {}
       if (badgeUser) badgeUser.textContent = `Usuario: ${user}`;
-      if (modal) modal.style.display = "none";
+      if (modal) {
+        modal.classList.add("hidden");
+        modal.style.display = "none";
+      }
     }
 
     if (segBoBtn) {
       segBoBtn.onclick = () => entrar("SEG BO");
     }
+
     if (oviBtn) {
       oviBtn.onclick = () => {
         if (passBox) passBox.classList.remove("hidden");
@@ -1675,7 +1681,8 @@
         }
       };
     }
-   if (enterOviBtn) {
+
+    if (enterOviBtn) {
       enterOviBtn.onclick = () => {
         if (inputPasswordOviOne && inputPasswordOviOne.value.trim() === "ezequiel") {
           if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
