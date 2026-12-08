@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v21";
+  const STORAGE_KEY = "torre_control_seguimiento_v22";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -381,8 +381,8 @@
   function definirTipoSolicitud(etaItem, claroItem, fechaCorte) {
     const estaCargadaEta = Boolean(etaItem);
     const estadoCargaLabel = estaCargadaEta ? "CARGADA EN ETA" : "NO CARGADA";
-    const mot = claroItem ? String(claroItem.motivo_excel || "").toUpperCase() : "";
-    const coment = claroItem ? String(claroItem.coment_excel || "").toUpperCase() : "";
+    const mot = claroItem ? String(claroItem.motivo_excel || "").trim().toUpperCase() : "";
+    const coment = claroItem ? String(claroItem.coment_excel || "").trim().toUpperCase() : "";
     const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "") : "";
     const razonSusp = etaItem ? String(etaItem.razon_suspension || "") : "";
     const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
@@ -397,6 +397,18 @@
         tipoPrincipal: "SUSPENDIDA",
         alertaClave: "SUSPENDIDA",
         diloTexto: `${estadoCargaLabel} · SUSPENDIDA`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: true
+      };
+    }
+
+    // Alerta prioritaria POMPX (máximo viernes)
+    if (/\bPOMPX\b/.test(texto)) {
+      return {
+        tipoPrincipal: "POMPX",
+        alertaClave: "POMPX",
+        diloTexto: `ALERTA POMPX (MÁX. VIERNES) · ${estadoCargaLabel}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true
@@ -425,17 +437,6 @@
       };
     }
 
-    if (/POMPX/.test(texto)) {
-      return {
-        tipoPrincipal: "POMPX",
-        alertaClave: "POMPX",
-        diloTexto: `${estadoCargaLabel} · POMPX`,
-        fechaCitaDt,
-        diasAtraso: 0,
-        esCritica: true
-      };
-    }
-
     if (/LGTNR/.test(texto)) {
       return {
         tipoPrincipal: "LGTNR",
@@ -444,6 +445,18 @@
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true
+      };
+    }
+
+    // Si trae cualquier motivo explícito en MOT (ej. AUTOR u otro nuevo del archivo de Claro)
+    if (mot && !/^(CITA|RECITA|CIPRO)$/i.test(mot)) {
+      return {
+        tipoPrincipal: mot,
+        alertaClave: mot,
+        diloTexto: `${estadoCargaLabel} · ${mot}`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: false
       };
     }
 
@@ -859,7 +872,7 @@
     }
 
     if (!ordenesActivas.length) {
-      cont.innerHTML = `<div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">Sube el CSV de ETA para visualizar la ruta y el carrito de cada cuadrilla.</div>`;
+      cont.innerHTML = `<div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">Sube el CSV de ETA para visualizar la ruta y la unidad con escalera de cada cuadrilla.</div>`;
       return;
     }
 
@@ -887,38 +900,49 @@
           (a, b) => (a.posicion_ruta ?? 999) - (b.posicion_ruta ?? 999)
         );
         const total = ordenados.length;
-        const atendidas = ordenados.filter(
-          (x) =>
-            x.alertas.includes("LISTO") ||
-            /complet|finaliz|iniciado/i.test(String(x.estado_eta_raw || ""))
-        ).length;
+
+        let cursorHora = 7.5;
+        const bloquesCalculados = ordenados.map((ord) => {
+          const hIni = horaADecimal(ord.inicio_hora) ?? cursorHora;
+          const hFin = horaADecimal(ord.fin_hora) ?? Math.min(horaFinDia, hIni + 1.4);
+          cursorHora = Math.min(horaFinDia - 1.2, hFin + 0.25);
+
+          const hechaPorEstado =
+            ord.alertas.includes("LISTO") ||
+            /complet|finaliz|cerrad|ejecut/i.test(String(ord.estado_eta_raw || ""));
+          const hechaPorHora = hFin <= horaRefDec;
+          const estaHecha = hechaPorEstado || hechaPorHora;
+
+          return { ord, hIni, hFin, estaHecha };
+        });
+
+        const atendidas = bloquesCalculados.filter((b) => b.estaHecha).length;
         const pctAvance = total > 0 ? Math.round((atendidas / total) * 100) : 0;
+
+        const siguienteOrden =
+          bloquesCalculados.find((b) => !b.estaHecha) ||
+          bloquesCalculados[bloquesCalculados.length - 1];
+        const ordenActualRef = siguienteOrden ? siguienteOrden.ord : null;
 
         const tieneAlertaCritica = ordenados.some(
           (x) =>
             x.alertas.includes("CITA_VENCIDA") ||
             x.alertas.includes("0+2") ||
             x.alertas.includes("CORCO") ||
+            x.alertas.includes("POMPX") ||
             x.alertas.includes("SUSPENDIDA")
         );
 
-        const ritmoAvanceHoras = (pctAvance / 100) * 1.5;
-        const horaCarrito = Math.max(
-          horaInicioDia + 0.4,
-          Math.min(horaFinDia - 0.3, horaRefDec + ritmoAvanceHoras)
-        );
-        const pctCarrito = Math.max(
+        const horaPosicionUnidad = siguienteOrden
+          ? Math.max(horaInicioDia + 0.4, Math.min(horaFinDia - 0.3, siguienteOrden.hIni))
+          : horaRefDec;
+        const pctUnidad = Math.max(
           2,
-          Math.min(97, ((horaCarrito - horaInicioDia) / rangoHoras) * 100)
+          Math.min(97, ((horaPosicionUnidad - horaInicioDia) / rangoHoras) * 100)
         );
 
-        let cursorHora = 7.5;
-        const bloquesOrdenes = ordenados
-          .map((ord) => {
-            const hIni = horaADecimal(ord.inicio_hora) ?? cursorHora;
-            const hFin = horaADecimal(ord.fin_hora) ?? Math.min(horaFinDia, hIni + 1.4);
-            cursorHora = Math.min(horaFinDia - 1.2, hFin + 0.25);
-
+        const bloquesOrdenes = bloquesCalculados
+          .map(({ ord, hIni, hFin, estaHecha }) => {
             const leftPct = Math.max(
               0,
               Math.min(94, ((hIni - horaInicioDia) / rangoHoras) * 100)
@@ -933,10 +957,11 @@
               ord.alertas.includes("CITA_VENCIDA") ||
               ord.alertas.includes("0+2") ||
               ord.alertas.includes("CORCO") ||
+              ord.alertas.includes("POMPX") ||
               ord.alertas.includes("SUSPENDIDA")
             ) {
               colorClase = "bg-red-600 text-white border-red-800";
-            } else if (ord.alertas.includes("LISTO")) {
+            } else if (estaHecha || ord.alertas.includes("LISTO")) {
               colorClase = "bg-emerald-600 text-white border-emerald-800";
             } else if (ord.posicion_ruta !== null) {
               colorClase = "bg-indigo-600 text-white border-indigo-800";
@@ -945,9 +970,10 @@
             const etiquetaPos = ord.posicion_ruta
               ? `#${ord.posicion_ruta} · ${ord.numero_solicitud}`
               : ord.numero_solicitud;
+            const estadoPaso = estaHecha ? "HECHA" : "PENDIENTE";
 
             return `
-              <div title="${escaparHtml(etiquetaPos)} · ${escaparHtml(ord.dilo_label)}"
+              <div title="${escaparHtml(etiquetaPos)} (${estadoPaso}) · ${escaparHtml(ord.dilo_label)}"
                 style="left:${leftPct}%; width:${widthPct}%;"
                 class="absolute top-1.5 bottom-1.5 px-1.5 rounded border text-[10px] font-bold truncate flex items-center ${colorClase}">
                 ${escaparHtml(etiquetaPos)}
@@ -960,9 +986,17 @@
           ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-extrabold">TALLER</span>`
           : "";
 
+        const marcaTramoActual = ordenActualRef
+          ? ordenActualRef.posicion_ruta
+            ? `Pos #${ordenActualRef.posicion_ruta}`
+            : ordenActualRef.numero_solicitud
+          : "Fin";
+
         const indicadorDerecha = tieneAlertaCritica
           ? `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold whitespace-nowrap">⚠ ALERTA</span>`
-          : `<span class="text-[10px] font-bold text-slate-600">${atendidas}/${total} (${pctAvance}%)</span>`;
+          : `<span class="text-[10px] font-bold text-slate-600">${atendidas}/${total} · ${escaparHtml(
+              marcaTramoActual
+            )}</span>`;
 
         return `
           <div class="grid grid-cols-12 gap-2 items-center border ${
@@ -984,11 +1018,13 @@
             <div class="col-span-8 sm:col-span-9 relative h-8 bg-white border border-slate-200 rounded-md overflow-hidden">
               ${bloquesOrdenes}
               <div title="Hora de referencia" style="left:${pctHoraActual}%;" class="absolute top-0 bottom-0 w-0.5 bg-rose-600/70 z-10 pointer-events-none"></div>
-              <div title="Carrito ${escaparHtml(cdp)} · Avance ${pctAvance}%"
-                style="left:${pctCarrito}%;"
+              <div title="Unidad ${escaparHtml(cdp)} · Hechas ${atendidas}/${total} · ${escaparHtml(
+          marcaTramoActual
+        )}"
+                style="left:${pctUnidad}%;"
                 class="carrito-unidad ${tieneAlertaCritica ? "carrito-alerta" : ""}">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5">
-                  <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
+                  <path d="M7 4h10v2H7V4zm1 2v2h1.5V6H8zm6.5 0v2H16V6h-1.5zM5 9h14l1.5 4.5V18h-2a2 2 0 11-4 0h-5a2 2 0 11-4 0H3v-4.5L5 9zm2 2l-.8 2.5h11.6L17 11H7z"/>
                 </svg>
               </div>
             </div>
@@ -1024,7 +1060,7 @@
       "0+2": "bg-red-100 text-red-900 border border-red-300",
       CORCO: "bg-purple-100 text-purple-900 border border-purple-300",
       LISTO: "bg-emerald-100 text-emerald-900 border border-emerald-300",
-      POMPX: "bg-blue-100 text-blue-900 border border-blue-300",
+      POMPX: "bg-red-100 text-red-950 border border-red-400 font-extrabold",
       LGTNR: "bg-fuchsia-100 text-fuchsia-900 border border-fuchsia-300",
       SUSPENDIDA: "bg-rose-100 text-rose-900 border border-rose-300",
       BAJADA_CORTE: "bg-rose-100 text-rose-900 border border-rose-300"
@@ -1074,7 +1110,9 @@
         const esBaja = o.estado_ruta === "FUERA DEL CORTE";
         const fondoFila = esBaja
           ? "bg-slate-100/90 hover:bg-slate-200/70"
-          : o.estado_operativo === "CITA_VENCIDA" || o.estado_operativo === "0+2"
+          : o.estado_operativo === "CITA_VENCIDA" ||
+            o.estado_operativo === "0+2" ||
+            o.estado_operativo === "POMPX"
           ? "bg-red-50/50 hover:bg-red-50"
           : o.posicion_ruta !== null
           ? "bg-indigo-50/40 hover:bg-indigo-50/80"
@@ -1356,6 +1394,7 @@
         alertaVal.includes("VENCIDA") ||
         alertaVal.includes("0+2") ||
         alertaVal.includes("CORCO") ||
+        alertaVal.includes("POMPX") ||
         alertaVal.includes("QUITADA")
       ) {
         alertaFill = "FEE2E2";
