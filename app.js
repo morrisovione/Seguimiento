@@ -287,13 +287,7 @@
     let filasExcluidasCount = 0;
 
     for (const r of filasExcel || []) {
-      const nSolRaw = obtenerValorColumna(r, [
-        "N_SOL",
-        "Numero de Orden Principal",
-        "Orden de Trabajo",
-        "ID",
-        "Solicitud"
-      ]);
+      const nSolRaw = obtenerValorColumna(r, ["N_SOL"]);
       const solKey = extraerNumeroSolicitud(nSolRaw);
       if (!solKey) continue;
 
@@ -310,9 +304,12 @@
       }
 
       const fecCitaRaw = obtenerValorColumna(r, ["FEC_CITA"]);
+      const fecRegRaw = obtenerValorColumna(r, ["FEC_REG"]);
       const fecCitaSerialDt = parsearFechaFlexible(fecCitaRaw);
-      const fechaEnComentDt = extraerFechaEnTexto(`${mot} ${coment}`);
-      const fecCitaDt = fechaCalendarioLocal(fecCitaSerialDt || fechaEnComentDt);
+      const fechaEnTextoDt = extraerFechaEnTexto(`${mot} ${coment}`);
+      const fecRegDt = parsearFechaFlexible(fecRegRaw);
+
+      const fecCitaDt = fechaCalendarioLocal(fecCitaSerialDt || fechaEnTextoDt);
       const fecCitaISO = formatearFechaISO(fecCitaDt);
       const fecCitaTexto = fecCitaDt ? formatearFechaCorta(fecCitaDt) : fecCitaRaw;
 
@@ -321,9 +318,10 @@
         diasRaw && !isNaN(parseFloat(diasRaw)) ? Number(parseFloat(diasRaw).toFixed(1)) : "";
       const op = obtenerValorColumna(r, ["OP"]).toUpperCase();
       const codTec = obtenerValorColumna(r, ["COD_TEC"]).toUpperCase();
-      const cliente = obtenerValorColumna(r, ["CLIENTE", "Nombre"]);
+      const tecnicoNombre = obtenerValorColumna(r, ["TECNICO"]);
+      const cliente = obtenerValorColumna(r, ["CLIENTE"]);
       const distri = obtenerValorColumna(r, ["DISTRI"]);
-      const depto = obtenerValorColumna(r, ["DEP", "Departamento"]);
+      const depto = obtenerValorColumna(r, ["DEP"]);
       const producto = obtenerValorColumna(r, ["PRODUCTO"]);
 
       if (!mapaExcelPorSol.has(solKey)) {
@@ -332,9 +330,11 @@
           motivo_excel: mot,
           coment_excel: coment,
           dias_excel: diasNum,
+          fec_reg_dt: fechaCalendarioLocal(fecRegDt),
           producto_acc: acc || producto,
           op,
           cod_tec: codTec,
+          tecnico_nombre: tecnicoNombre,
           cliente,
           distrito: distri,
           departamento: depto,
@@ -393,6 +393,20 @@
       ? claroItem.fecha_cita_texto
       : "-";
 
+    // Tiempo en nuestra bolsa si no hay FEC_CITA
+    let diasBolsaCalc = "";
+    if (!fechaCitaDt && claroItem) {
+      if (claroItem.dias_excel !== "") {
+        diasBolsaCalc = `${claroItem.dias_excel}d bolsa`;
+      } else if (claroItem.fec_reg_dt && corteCal) {
+        const diffBolsa = Math.max(
+          0,
+          Math.round((corteCal.getTime() - claroItem.fec_reg_dt.getTime()) / 86400000)
+        );
+        diasBolsaCalc = `${diffBolsa}d bolsa`;
+      }
+    }
+
     let diasAtraso = 0;
     let clasificacionCita = "SIN_FECHA";
     let diloLabel = "";
@@ -408,10 +422,12 @@
       } else {
         clasificacionCita = "VENCIDA";
         diasAtraso = diffDias;
-        diloLabel = mot ? mot : `0+${diasAtraso}`;
+        diloLabel = mot ? `${mot} · 0+${diasAtraso}` : `0+${diasAtraso}`;
       }
     } else if (mot) {
-      diloLabel = mot;
+      diloLabel = diasBolsaCalc ? `${mot} (${diasBolsaCalc})` : mot;
+    } else if (diasBolsaCalc) {
+      diloLabel = diasBolsaCalc;
     }
 
     const estadoOperativo = resolverEstadoOperativo(mot, coment, estadoEtaRaw, razonSusp);
@@ -422,9 +438,11 @@
     if (etaItem) alertas.push("EN_RUTA_INICIADA");
     if (clasificacionCita === "VENCIDA") alertas.push("CITA_VENCIDA");
     if (diasAtraso >= 2) alertas.push("0+2");
-    if (estadoOperativo === "CORCO" || textoUpper.includes("CORCO")) alertas.push("CORCO");
-    if (estadoOperativo === "LISTO" || textoUpper.includes("LISTO")) alertas.push("LISTO");
-    if (estadoOperativo === "POMPX" || textoUpper.includes("POMPX")) alertas.push("POMPX");
+    if (/\bCORCO\b/.test(textoUpper) || estadoOperativo === "CORCO") alertas.push("CORCO");
+    if (/\bLISTO\b/.test(textoUpper) || estadoOperativo === "LISTO") alertas.push("LISTO");
+    if (/\bPOMPX\b/.test(textoUpper) || estadoOperativo === "POMPX") alertas.push("POMPX");
+    if (/\bLGTNR\b/.test(textoUpper)) alertas.push("LGTNR");
+    if (/\b(CIPRO|RECITA|CITA)\b/.test(textoUpper)) alertas.push("CITA_MARCA");
     if (razonSusp) alertas.push("SUSPENDIDA");
     if (UNIDADES_TALLER.includes(cuadrilla) || UNIDADES_TALLER.some((u) => textoUpper.includes(u))) {
       alertas.push("TALLER");
@@ -444,8 +462,9 @@
 
     const partesResumen = [];
     if (posicionRuta) partesResumen.push(`Ruta #${posicionRuta}`);
-    if (estadoEtaRaw) partesResumen.push(estadoEtaRaw);
     if (textoClaro) partesResumen.push(textoClaro);
+    else if (estadoEtaRaw) partesResumen.push(estadoEtaRaw);
+    if (diasBolsaCalc) partesResumen.push(diasBolsaCalc);
     if (razonSusp) partesResumen.push(`Susp: ${razonSusp}`);
 
     return {
@@ -469,7 +488,10 @@
       op_excel: claroItem ? claroItem.op : "",
       cliente,
       ubicacion,
-      fecha_contrato: claroItem && claroItem.dias_excel !== "" ? `${claroItem.dias_excel}d` : null,
+      fecha_contrato:
+        claroItem && claroItem.dias_excel !== ""
+          ? `${claroItem.dias_excel}d`
+          : diasBolsaCalc || null,
       fecha_programacion: fechaProgStr,
       fecha_prog_dt: fechaCitaDt,
       inicio_hora: etaItem ? etaItem.inicio_hora : null,
@@ -479,7 +501,7 @@
       es_critica: esCritica
     };
   }
-
+  
   function horaADecimal(strHora) {
     if (!strHora) return null;
     const m = String(strHora).trim().match(/^(\d{1,2}):(\d{2})/);
