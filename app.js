@@ -1675,13 +1675,15 @@
         }
       };
     }
-    if (enterOviBtn) {
+   if (enterOviBtn) {
       enterOviBtn.onclick = () => {
-        if (passInput && passInput.value === "ezequiel") {
-          entrar("OviOne");
-        } else if (passError) {
-          passError.classList.remove("hidden");
+        if (inputPasswordOviOne && inputPasswordOviOne.value.trim() === "ezequiel") {
+          if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
+          entrarComo("OviOne");
+        } else if (errorPasswordOviOne) {
+          errorPasswordOviOne.classList.remove("hidden");
         }
       };
     }
   })();
+})();
