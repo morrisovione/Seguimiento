@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v20";
+  const STORAGE_KEY = "torre_control_seguimiento_v21";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -378,7 +378,6 @@
     }
   }
 
-  // Definición clara y única de la orden: qué es y si está cargada en ETA
   function definirTipoSolicitud(etaItem, claroItem, fechaCorte) {
     const estaCargadaEta = Boolean(etaItem);
     const estadoCargaLabel = estaCargadaEta ? "CARGADA EN ETA" : "NO CARGADA";
@@ -470,6 +469,16 @@
           diloTexto: `${estadoCargaLabel} · CITA HOY (${fechaFmt})`,
           fechaCitaDt,
           diasAtraso: 0,
+          esCritica: true
+        };
+      }
+      if (diffDias === 1) {
+        return {
+          tipoPrincipal: "CITA_0_1",
+          alertaClave: "0+1",
+          diloTexto: `${estadoCargaLabel} · 0+1 (${fechaFmt})`,
+          fechaCitaDt,
+          diasAtraso: 1,
           esCritica: true
         };
       }
@@ -657,8 +666,6 @@
         JSON.stringify({
           fechaCorte: fechaCorteInput ? fechaCorteInput.value : "",
           filtroActual,
-          filasCsvEta,
-          filasExcelBolsa,
           ordenesActivas,
           ordenesBajasCorte,
           matrizSeguimientoRows,
@@ -1007,11 +1014,12 @@
     )}</span>`;
   }
 
-  // Un solo badge principal limpio según su definición real
   function renderizarBadges(orden) {
     const estilos = {
       CITA_PROGRAMADA: "bg-sky-100 text-sky-900 border border-sky-300",
       CITA_HOY: "bg-amber-100 text-amber-950 border border-amber-300",
+      CITA_0_1: "bg-amber-100 text-amber-950 border border-amber-300",
+      "0+1": "bg-amber-100 text-amber-950 border border-amber-300",
       CITA_VENCIDA: "bg-red-100 text-red-900 border border-red-300",
       "0+2": "bg-red-100 text-red-900 border border-red-300",
       CORCO: "bg-purple-100 text-purple-900 border border-purple-300",
@@ -1346,12 +1354,15 @@
       if (
         alertaVal.includes("SUSPENDIDA") ||
         alertaVal.includes("VENCIDA") ||
-        alertaVal.includes("0+") ||
+        alertaVal.includes("0+2") ||
         alertaVal.includes("CORCO") ||
         alertaVal.includes("QUITADA")
       ) {
         alertaFill = "FEE2E2";
         alertaText = "991B1B";
+      } else if (alertaVal.includes("0+1")) {
+        alertaFill = "FEF3C7";
+        alertaText = "92400E";
       } else if (alertaVal.includes("LISTO")) {
         alertaFill = "DCFCE7";
         alertaText = "166534";
@@ -1552,7 +1563,6 @@
     }
   }, 60000);
 
-  // Acceso por perfiles (SEG BO sin clave y OviOne con ezequiel)
   if (btnPerfilSegBo) {
     btnPerfilSegBo.addEventListener("click", () => establecerUsuarioActivo("SEG BO"));
   }
@@ -1596,7 +1606,6 @@
     establecerUsuarioActivo(usuarioGuardado);
   }
 
-  // Restauración completa al dar F5
   const previoRaw = localStorage.getItem(STORAGE_KEY);
   if (previoRaw) {
     try {
@@ -1606,11 +1615,6 @@
       }
       if (previo.filtroActual) {
         filtroActual = previo.filtroActual;
-      }
-      if (Array.isArray(previo.filasCsvEta)) filasCsvEta = previo.filasCsvEta;
-      if (Array.isArray(previo.filasExcelBolsa)) {
-        filasExcelBolsa = previo.filasExcelBolsa;
-        indexarExcelBolsa(filasExcelBolsa);
       }
       if (Array.isArray(previo.ordenesActivas) && previo.ordenesActivas.length) {
         ordenesActivas = previo.ordenesActivas.map((o) => ({
@@ -1629,8 +1633,6 @@
         if (mensajeImportacion) {
           mensajeImportacion.textContent = `Sesión conservada al actualizar (${ordenesActivas.length} órdenes).`;
         }
-      } else if (filasCsvEta.length || filasExcelBolsa.length) {
-        ejecutarRefresh(false, "restauracion");
       }
     } catch (_) {}
   }
