@@ -1638,4 +1638,42 @@
   }
 
   verificarSupabase();
-})();
+  (function initAccesoRapido() {
+    const modal = document.getElementById("pantallaAccesoUsuario");
+    const segBoBtn = document.getElementById("btnPerfilSegBo");
+    const oviBtn = document.getElementById("btnPerfilOviOne");
+    const passBox = document.getElementById("cajaPasswordOviOne");
+    const passInput = document.getElementById("inputPasswordOviOne");
+    const passError = document.getElementById("errorPasswordOviOne");
+    const enterOviBtn = document.getElementById("btnEntrarOviOne");
+    const badgeUser = document.getElementById("badgeUsuarioActivo");
+
+    function entrar(user) {
+      try { sessionStorage.setItem("torre_control_usuario_activo_v1", user); } catch (_) {}
+      if (badgeUser) badgeUser.textContent = `Usuario: ${user}`;
+      if (modal) modal.style.display = "none";
+    }
+
+    if (segBoBtn) {
+      segBoBtn.onclick = () => entrar("SEG BO");
+    }
+    if (oviBtn) {
+      oviBtn.onclick = () => {
+        if (passBox) passBox.classList.remove("hidden");
+        if (passError) passError.classList.add("hidden");
+        if (passInput) {
+          passInput.value = "";
+          passInput.focus();
+        }
+      };
+    }
+    if (enterOviBtn) {
+      enterOviBtn.onclick = () => {
+        if (passInput && passInput.value === "ezequiel") {
+          entrar("OviOne");
+        } else if (passError) {
+          passError.classList.remove("hidden");
+        }
+      };
+    }
+  })();
