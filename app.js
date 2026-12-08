@@ -3,14 +3,13 @@
   const UNIDADES_TALLER = (cfg.UNIDADES_EN_TALLER || ["CDP63", "CDP52"]).map((u) =>
     String(u).toUpperCase()
   );
-  const UMBRAL_HORAS_ALERTA = 2;
 
   const CODIGOS_NO_OCUPADOS = [
     "POI", "ABAUS", "FNAP", "FEQUI", "CLTAP", "ANULA", "CIFIN", "COMER",
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v19";
+  const STORAGE_KEY = "torre_control_seguimiento_v20";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -65,57 +64,20 @@
       sessionStorage.setItem(SESION_USUARIO_KEY, nombreUsuario);
     } catch (_) {}
     if (badgeUsuarioActivo) badgeUsuarioActivo.textContent = `Usuario: ${nombreUsuario}`;
-    if (pantallaAccesoUsuario) pantallaAccesoUsuario.classList.add("hidden");
+    if (pantallaAccesoUsuario) {
+      pantallaAccesoUsuario.classList.add("hidden");
+      pantallaAccesoUsuario.style.display = "none";
+    }
   }
 
   function validarAccesoOviOne() {
-    const clave = inputPasswordOviOne ? inputPasswordOviOne.value : "";
+    const clave = inputPasswordOviOne ? inputPasswordOviOne.value.trim() : "";
     if (clave === "ezequiel") {
       if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
       establecerUsuarioActivo("OviOne");
     } else if (errorPasswordOviOne) {
       errorPasswordOviOne.classList.remove("hidden");
     }
-  }
-
-  if (btnPerfilSegBo) {
-    btnPerfilSegBo.addEventListener("click", () => establecerUsuarioActivo("SEG BO"));
-  }
-  if (btnPerfilOviOne) {
-    btnPerfilOviOne.addEventListener("click", () => {
-      if (cajaPasswordOviOne) cajaPasswordOviOne.classList.remove("hidden");
-      if (inputPasswordOviOne) {
-        inputPasswordOviOne.value = "";
-        inputPasswordOviOne.focus();
-      }
-      if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
-    });
-  }
-  if (btnEntrarOviOne) btnEntrarOviOne.addEventListener("click", validarAccesoOviOne);
-  if (inputPasswordOviOne) {
-    inputPasswordOviOne.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") validarAccesoOviOne();
-    });
-  }
-  if (btnCambiarUsuario) {
-    btnCambiarUsuario.addEventListener("click", () => {
-      try {
-        sessionStorage.removeItem(SESION_USUARIO_KEY);
-      } catch (_) {}
-      if (cajaPasswordOviOne) cajaPasswordOviOne.classList.add("hidden");
-      if (pantallaAccesoUsuario) pantallaAccesoUsuario.classList.remove("hidden");
-    });
-  }
-
-  const usuarioGuardado = (() => {
-    try {
-      return sessionStorage.getItem(SESION_USUARIO_KEY) || "";
-    } catch (_) {
-      return "";
-    }
-  })();
-  if (usuarioGuardado === "SEG BO" || usuarioGuardado === "OviOne") {
-    establecerUsuarioActivo(usuarioGuardado);
   }
 
   function formatearFechaISO(dt) {
@@ -255,20 +217,6 @@
     return CODIGOS_NO_OCUPADOS.filter((code) => new RegExp(`\\b${code}\\b`, "i").test(upper));
   }
 
-  function resolverEstadoOperativo(mot, coment, estadoEtaRaw, razonSusp) {
-    const texto = `${mot || ""} ${coment || ""} ${estadoEtaRaw || ""} ${razonSusp || ""}`.toUpperCase();
-    if (/CORCO|CORTO/.test(texto)) return "CORCO";
-    if (/LISTO/.test(texto)) return "LISTO";
-    if (/POMPX/.test(texto)) return "POMPX";
-    if (/LGTNR/.test(texto)) return "LGTNR";
-    if (/CIPRO/.test(texto)) return "CIPRO";
-    if (/RECITA/.test(texto)) return "RECITA";
-    if (/CITA/.test(texto)) return "CITA";
-    if (mot && String(mot).trim()) return String(mot).trim().toUpperCase();
-    if (estadoEtaRaw && String(estadoEtaRaw).trim()) return String(estadoEtaRaw).trim().toUpperCase();
-    return "ETA";
-  }
-
   function extraerOrdenesDesdeEta(filasEta) {
     const contadorPorTecnico = new Map();
     const ordenesEta = [];
@@ -329,6 +277,21 @@
     return ordenesEta;
   }
 
+  function leerFilasExcelClaro(workbook) {
+    if (!workbook || !Array.isArray(workbook.SheetNames)) return [];
+    for (const nombreHoja of workbook.SheetNames) {
+      const hoja = workbook.Sheets[nombreHoja];
+      const filas = window.XLSX.utils.sheet_to_json(hoja, { defval: "" });
+      if (!filas.length) continue;
+      const keys = Object.keys(filas[0]).map((k) => normalizarClave(k));
+      if (keys.includes("n_sol") || keys.includes("fec_cita") || keys.includes("mot")) {
+        return filas;
+      }
+    }
+    const primera = workbook.SheetNames[0];
+    return primera ? window.XLSX.utils.sheet_to_json(workbook.Sheets[primera], { defval: "" }) : [];
+  }
+
   function indexarExcelBolsa(filasExcel) {
     mapaExcelPorSol = new Map();
     solicitudesExcluidasSet = new Set();
@@ -357,7 +320,7 @@
       const fechaEnTextoDt = extraerFechaEnTexto(`${mot} ${coment}`);
       const fecRegDt = parsearFechaFlexible(fecRegRaw);
 
-      const fecCitaDt = fechaCalendarioLocal(fecCitaSerialDt || fechaEnTextoDt);
+      const fecCitaDt = fechaCalendarioLocal(fechaEnTextoDt || fecCitaSerialDt);
       const fecCitaISO = formatearFechaISO(fecCitaDt);
       const fecCitaTexto = fecCitaDt ? formatearFechaCorta(fecCitaDt) : fecCitaRaw;
 
@@ -399,7 +362,7 @@
         estadoCruceExcel.className =
           "px-2.5 py-0.5 text-xs font-semibold bg-indigo-900/90 text-indigo-200 border border-indigo-700 rounded";
       } else {
-        estadoCruceExcel.textContent = "Excel Claro: Sin cargar";
+        estadoCruceExcel.textContent = "Excel Bolsa: Sin cargar";
         estadoCruceExcel.className =
           "px-2.5 py-0.5 text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 rounded";
       }
@@ -415,6 +378,121 @@
     }
   }
 
+  // Definición clara y única de la orden: qué es y si está cargada en ETA
+  function definirTipoSolicitud(etaItem, claroItem, fechaCorte) {
+    const estaCargadaEta = Boolean(etaItem);
+    const estadoCargaLabel = estaCargadaEta ? "CARGADA EN ETA" : "NO CARGADA";
+    const mot = claroItem ? String(claroItem.motivo_excel || "").toUpperCase() : "";
+    const coment = claroItem ? String(claroItem.coment_excel || "").toUpperCase() : "";
+    const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "") : "";
+    const razonSusp = etaItem ? String(etaItem.razon_suspension || "") : "";
+    const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
+
+    const corteCal = fechaCalendarioLocal(fechaCorte);
+    const fechaCitaExcelDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
+    const fechaCitaComentDt = fechaCalendarioLocal(extraerFechaEnTexto(coment));
+    const fechaCitaDt = fechaCitaComentDt || fechaCitaExcelDt;
+
+    if (razonSusp) {
+      return {
+        tipoPrincipal: "SUSPENDIDA",
+        alertaClave: "SUSPENDIDA",
+        diloTexto: `${estadoCargaLabel} · SUSPENDIDA`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: true
+      };
+    }
+
+    if (/CORCO|CORTO/.test(texto)) {
+      return {
+        tipoPrincipal: "CORCO",
+        alertaClave: "CORCO",
+        diloTexto: `${estadoCargaLabel} · CORCO`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: true
+      };
+    }
+
+    if (/LISTO/.test(texto)) {
+      return {
+        tipoPrincipal: "LISTO",
+        alertaClave: "LISTO",
+        diloTexto: `${estadoCargaLabel} · LISTO`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: true
+      };
+    }
+
+    if (/POMPX/.test(texto)) {
+      return {
+        tipoPrincipal: "POMPX",
+        alertaClave: "POMPX",
+        diloTexto: `${estadoCargaLabel} · POMPX`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: true
+      };
+    }
+
+    if (/LGTNR/.test(texto)) {
+      return {
+        tipoPrincipal: "LGTNR",
+        alertaClave: "LGTNR",
+        diloTexto: `${estadoCargaLabel} · LGTNR`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: true
+      };
+    }
+
+    const esCita = Boolean(fechaCitaDt) || /\b(CITA|RECITA|CIPRO)\b/.test(texto);
+    if (esCita && fechaCitaDt && corteCal) {
+      const diffDias = Math.round((corteCal.getTime() - fechaCitaDt.getTime()) / 86400000);
+      const fechaFmt = formatearFechaCorta(fechaCitaDt);
+
+      if (diffDias < 0) {
+        return {
+          tipoPrincipal: "CITA_PROGRAMADA",
+          alertaClave: "CITA_PROGRAMADA",
+          diloTexto: `${estadoCargaLabel} · CITA ${fechaFmt}`,
+          fechaCitaDt,
+          diasAtraso: 0,
+          esCritica: !estaCargadaEta
+        };
+      }
+      if (diffDias === 0) {
+        return {
+          tipoPrincipal: "CITA_HOY",
+          alertaClave: "CITA_HOY",
+          diloTexto: `${estadoCargaLabel} · CITA HOY (${fechaFmt})`,
+          fechaCitaDt,
+          diasAtraso: 0,
+          esCritica: true
+        };
+      }
+      return {
+        tipoPrincipal: "CITA_VENCIDA",
+        alertaClave: diffDias >= 2 ? "0+2" : "CITA_VENCIDA",
+        diloTexto: `${estadoCargaLabel} · CITA VENCIDA 0+${diffDias} (${fechaFmt})`,
+        fechaCitaDt,
+        diasAtraso: diffDias,
+        esCritica: true
+      };
+    }
+
+    return {
+      tipoPrincipal: estaCargadaEta ? "EN_RUTA" : "BOLSA",
+      alertaClave: estaCargadaEta ? "EN_RUTA_INICIADA" : "BOLSA",
+      diloTexto: estaCargadaEta ? "CARGADA EN ETA" : "NO CARGADA (BOLSA)",
+      fechaCitaDt,
+      diasAtraso: 0,
+      esCritica: false
+    };
+  }
+
   function combinarOrdenEtaConClaro(etaItem, claroItem, fechaCorte, indice) {
     const nSol = etaItem ? etaItem.numero_solicitud : claroItem.n_sol;
     const ot = etaItem ? etaItem.orden_trabajo : nSol;
@@ -426,87 +504,29 @@
 
     const tieneTecnicoCdp = /^CDP\d+/i.test(cuadrilla);
     const posicionRuta = etaItem ? etaItem.posicion_ruta : null;
-    const estadoEtaRaw = etaItem ? etaItem.estado_eta_raw : "Solo Bolsa Claro";
-    const estadoRuta = etaItem ? "CARGA ETA" : "BOLSA CLARO";
+    const estadoEtaRaw = etaItem ? etaItem.estado_eta_raw : "No cargada en ETA";
+    const estadoRuta = etaItem ? "CARGADA EN ETA" : "BOLSA CLARO";
 
     const mot = claroItem ? claroItem.motivo_excel : "";
     const coment = claroItem ? claroItem.coment_excel : "";
     const razonSusp = etaItem ? etaItem.razon_suspension : "";
 
-    const corteCal = fechaCalendarioLocal(fechaCorte);
-    const fechaCitaExcelDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
-    const fechaCitaComentDt = fechaCalendarioLocal(extraerFechaEnTexto(coment));
-
-    // Si COMENT trae una fecha de cita posterior o si FEC_CITA está vacía, usamos la de COMENT
-    let fechaCitaDt = fechaCitaExcelDt;
-    if (!fechaCitaDt && fechaCitaComentDt) {
-      fechaCitaDt = fechaCitaComentDt;
-    } else if (
-      fechaCitaExcelDt &&
-      fechaCitaComentDt &&
-      fechaCitaComentDt.getTime() > fechaCitaExcelDt.getTime()
-    ) {
-      fechaCitaDt = fechaCitaComentDt;
-    }
-
+    const def = definirTipoSolicitud(etaItem, claroItem, fechaCorte);
+    const fechaCitaDt = def.fechaCitaDt;
     const fechaProgStr = fechaCitaDt
       ? formatearFechaCorta(fechaCitaDt)
       : claroItem && claroItem.fecha_cita_texto
       ? claroItem.fecha_cita_texto
       : "-";
 
-    let diasBolsaCalc = "";
-    if (claroItem && claroItem.dias_excel !== "") {
-      diasBolsaCalc = `${claroItem.dias_excel}d bolsa`;
-    } else if (claroItem && claroItem.fec_reg_dt && corteCal) {
-      const diffBolsa = Math.max(
-        0,
-        Math.round((corteCal.getTime() - claroItem.fec_reg_dt.getTime()) / 86400000)
-      );
-      diasBolsaCalc = `${diffBolsa}d bolsa`;
-    }
-
-    let diasAtrasoCita = 0;
-    let clasificacionCita = "SIN_FECHA";
-    let diloLabel = "";
-
-    if (fechaCitaDt && corteCal) {
-      const diffDias = Math.round((corteCal.getTime() - fechaCitaDt.getTime()) / 86400000);
-      if (diffDias < 0) {
-        clasificacionCita = "FUTURA";
-        diloLabel = `CITA FUTURA (${formatearFechaCorta(fechaCitaDt)})`;
-      } else if (diffDias === 0) {
-        clasificacionCita = "HOY";
-        diloLabel = "CITA HOY (0+0)";
-      } else {
-        clasificacionCita = "VENCIDA";
-        diasAtrasoCita = diffDias;
-        diloLabel = `CITA 0+${diasAtrasoCita}`;
-      }
-    } else if (mot) {
-      diloLabel = mot;
-    }
-
-    const estadoOperativo = resolverEstadoOperativo(mot, coment, estadoEtaRaw, razonSusp);
-    const textoClaro = [mot, coment].filter(Boolean).join(" · ");
-    const textoUpper = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
-
     const alertas = [];
     if (etaItem) alertas.push("EN_RUTA_INICIADA");
-    if (clasificacionCita === "VENCIDA") alertas.push("CITA_VENCIDA");
-    if (clasificacionCita === "VENCIDA" && diasAtrasoCita >= 2) alertas.push("0+2");
-    if (clasificacionCita === "HOY") alertas.push("CITA_HOY");
-    if (/CORCO|CORTO/.test(textoUpper) || estadoOperativo === "CORCO") alertas.push("CORCO");
-    if (/LISTO/.test(textoUpper) || estadoOperativo === "LISTO") alertas.push("LISTO");
-    if (/POMPX/.test(textoUpper) || estadoOperativo === "POMPX") alertas.push("POMPX");
-    if (/LGTNR/.test(textoUpper) || estadoOperativo === "LGTNR") alertas.push("LGTNR");
-    if (/CIPRO|RECITA|CITA/.test(textoUpper)) alertas.push("CITA_MARCA");
-    if (razonSusp) alertas.push("SUSPENDIDA");
-    if (UNIDADES_TALLER.includes(cuadrilla) || UNIDADES_TALLER.some((u) => textoUpper.includes(u))) {
-      alertas.push("TALLER");
+    if (def.alertaClave && def.alertaClave !== "EN_RUTA_INICIADA") {
+      alertas.push(def.alertaClave);
     }
-
-    const esCritica = alertas.some((a) => a !== "EN_RUTA_INICIADA");
+    if (def.alertaClave === "0+2") {
+      alertas.push("CITA_VENCIDA");
+    }
 
     const cliente =
       (claroItem && claroItem.cliente) ||
@@ -520,7 +540,7 @@
 
     const partesResumen = [];
     if (posicionRuta) partesResumen.push(`Ruta #${posicionRuta}`);
-    if (textoClaro) partesResumen.push(textoClaro);
+    if (mot || coment) partesResumen.push([mot, coment].filter(Boolean).join(" · "));
     else if (estadoEtaRaw) partesResumen.push(estadoEtaRaw);
     if (razonSusp) partesResumen.push(`Susp: ${razonSusp}`);
 
@@ -534,30 +554,28 @@
       tiene_tecnico_cdp: tieneTecnicoCdp,
       estado_eta_raw: estadoEtaRaw,
       estado_ruta: estadoRuta,
-      estado_operativo: estadoOperativo,
-      clasificacion_cita: clasificacionCita,
+      estado_operativo: def.tipoPrincipal,
+      clasificacion_cita: def.tipoPrincipal,
       razon_suspension: razonSusp,
       motivo_excel: mot,
       coment_excel: coment,
-      dilo_label: diloLabel,
-      dias_atraso: diasAtrasoCita,
+      dilo_label: def.diloTexto,
+      dias_atraso: def.diasAtraso,
       dias_excel: claroItem ? claroItem.dias_excel : "",
       op_excel: claroItem ? claroItem.op : "",
       cliente,
       ubicacion,
-      fecha_contrato:
-        claroItem && claroItem.dias_excel !== ""
-          ? `${claroItem.dias_excel}d`
-          : diasBolsaCalc || null,
+      fecha_contrato: claroItem && claroItem.dias_excel !== "" ? `${claroItem.dias_excel}d` : null,
       fecha_programacion: fechaProgStr,
       fecha_prog_dt: fechaCitaDt,
       inicio_hora: etaItem ? etaItem.inicio_hora : null,
       fin_hora: etaItem ? etaItem.fin_hora : null,
       memo_resumen: partesResumen.join(" · ") || `SOL ${nSol}`,
       alertas,
-      es_critica: esCritica
+      es_critica: def.esCritica
     };
   }
+
   function horaADecimal(strHora) {
     if (!strHora) return null;
     const m = String(strHora).trim().match(/^(\d{1,2}):(\d{2})/);
@@ -574,31 +592,11 @@
     return ahora.getHours() + ahora.getMinutes() / 60;
   }
 
-  function construirMatrizSeguimiento(ordenesVigentes, bajasCorte, fechaCorte) {
-    const corteISO = formatearFechaISO(fechaCorte);
+  function construirMatrizSeguimiento(ordenesVigentes, bajasCorte) {
     const filas = [];
 
     for (const ord of ordenesVigentes) {
       const fecCitaISO = formatearFechaISO(ord.fecha_prog_dt);
-      let diloAuto = ord.dilo_label || "ETA";
-      if (ord.clasificacion_cita === "HOY") diloAuto = "CITA HOY (0+0)";
-      else if (ord.clasificacion_cita === "VENCIDA") {
-        diloAuto = ord.motivo_excel ? `${ord.motivo_excel} (0+${ord.dias_atraso})` : `0+${ord.dias_atraso}`;
-      }
-
-      let alertaOperativa = "NORMAL";
-      if (ord.razon_suspension) {
-        alertaOperativa = `SUSPENDIDA: ${ord.razon_suspension}`;
-      } else if (ord.dias_atraso >= 2) {
-        alertaOperativa = `ALERTA 0+${ord.dias_atraso} (${ord.estado_operativo})`;
-      } else if (ord.clasificacion_cita === "VENCIDA") {
-        alertaOperativa = `CITA VENCIDA (${ord.estado_operativo})`;
-      } else if (ord.clasificacion_cita === "HOY") {
-        alertaOperativa = `CITA HOY (${ord.estado_operativo})`;
-      } else if (["CORCO", "LISTO", "POMPX", "LGTNR"].includes(ord.estado_operativo)) {
-        alertaOperativa = `ESTADO: ${ord.estado_operativo}`;
-      }
-
       const tieneTecnico = /^CDP\d+/i.test(ord.cuadrilla_cdp)
         ? `SI (${ord.cuadrilla_cdp})`
         : `NO (${ord.cuadrilla_cdp})`;
@@ -618,12 +616,12 @@
         TEC_ASIGNADO: ord.cuadrilla_cdp,
         ESTADO_RUTA_ETA: ord.posicion_ruta ? `POS #${ord.posicion_ruta}` : ord.estado_ruta,
         ESTADO_ETA_RAW: ord.estado_eta_raw,
-        ALERTA_OPERATIVA: alertaOperativa,
+        ALERTA_OPERATIVA: ord.dilo_label,
         ESTADO_CRUCE: ord.estado_operativo,
-        DILO_AUTO: diloAuto,
+        DILO_AUTO: ord.dilo_label,
         OP: ord.op_excel || "",
         DIAS: ord.dias_excel !== "" ? ord.dias_excel : "",
-        FEC_CITA: fecCitaISO,
+        FEC_CITA: fecCitaISO || ord.fecha_programacion || "",
         CLIENTE: ord.cliente || "",
         MOTIVO_BOLSA: ord.motivo_excel || "",
         COMENTARIO_MEMO: comentarioCompuesto
@@ -639,10 +637,7 @@
         ESTADO_ETA_RAW: "Bajada de corte",
         ALERTA_OPERATIVA: "QUITADA EN NUEVO CORTE",
         ESTADO_CRUCE: "BAJA",
-        DILO_AUTO:
-          baj.fecha_prog_dt && formatearFechaISO(baj.fecha_prog_dt) === corteISO
-            ? "CITA HOY (0+0)"
-            : "REVISAR BAJA",
+        DILO_AUTO: "REVISAR BAJA",
         OP: baj.op_excel || "",
         DIAS: baj.dias_excel !== "" ? baj.dias_excel : "",
         FEC_CITA: formatearFechaISO(baj.fecha_prog_dt) || "",
@@ -653,6 +648,24 @@
     }
 
     return filas;
+  }
+
+  function guardarEstadoLocal() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          fechaCorte: fechaCorteInput ? fechaCorteInput.value : "",
+          filtroActual,
+          filasCsvEta,
+          filasExcelBolsa,
+          ordenesActivas,
+          ordenesBajasCorte,
+          matrizSeguimientoRows,
+          actualizadoEn: new Date().toISOString()
+        })
+      );
+    } catch (_) {}
   }
 
   function ejecutarRefresh(sincronizarNube = false, origenRefresh = "manual") {
@@ -731,14 +744,12 @@
     }
 
     ordenesActivas = nuevasActivas.sort(
-      (a, b) =>
-        (b.es_nueva_en_refresh ? 1 : 0) - (a.es_nueva_en_refresh ? 1 : 0) ||
-        b.alertas.length - a.alertas.length
+      (a, b) => (b.es_critica ? 1 : 0) - (a.es_critica ? 1 : 0)
     );
     ordenesBajasCorte = bajasDetectadas;
     ordenesEvaluadas = [...ordenesActivas, ...ordenesBajasCorte];
 
-    matrizSeguimientoRows = construirMatrizSeguimiento(ordenesActivas, ordenesBajasCorte, fechaCorte);
+    matrizSeguimientoRows = construirMatrizSeguimiento(ordenesActivas, ordenesBajasCorte);
 
     const nuevasCount = ordenesActivas.filter((o) => o.es_nueva_en_refresh).length;
     const reordenadasCount = ordenesActivas.filter((o) => o.cambio_posicion).length;
@@ -770,21 +781,7 @@
       `;
     }
 
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          fechaCorte: fechaCorteInput ? fechaCorteInput.value : "",
-          filasCsvEta,
-          filasExcelBolsa,
-          ordenesActivas,
-          ordenesBajasCorte,
-          matrizSeguimientoRows,
-          actualizadoEn: new Date().toISOString()
-        })
-      );
-    } catch (_) {}
-
+    guardarEstadoLocal();
     actualizarSelectorCdp();
     actualizarKPIs();
     renderizarSeguimientoRuta();
@@ -943,9 +940,7 @@
               : ord.numero_solicitud;
 
             return `
-              <div title="${escaparHtml(etiquetaPos)} · Estado: ${escaparHtml(
-              ord.estado_operativo
-            )}"
+              <div title="${escaparHtml(etiquetaPos)} · ${escaparHtml(ord.dilo_label)}"
                 style="left:${leftPct}%; width:${widthPct}%;"
                 class="absolute top-1.5 bottom-1.5 px-1.5 rounded border text-[10px] font-bold truncate flex items-center ${colorClase}">
                 ${escaparHtml(etiquetaPos)}
@@ -1012,65 +1007,24 @@
     )}</span>`;
   }
 
+  // Un solo badge principal limpio según su definición real
   function renderizarBadges(orden) {
-    const alertas = (orden.alertas || []).filter((a) => a !== "EN_RUTA_INICIADA");
-    const tags = [];
-
-    if (orden.dilo_label) {
-      tags.push(
-        `<span class="badge-alerta bg-sky-50 text-sky-900 border border-sky-200 mr-1 mb-1">DILO: ${escaparHtml(
-          orden.dilo_label
-        )}</span>`
-      );
-    }
-    if (orden.es_nueva_en_refresh) {
-      tags.push(
-        `<span class="badge-alerta bg-cyan-100 text-cyan-900 border border-cyan-300 mr-1 mb-1">NUEVA</span>`
-      );
-    }
-    if (orden.cambio_posicion) {
-      tags.push(
-        `<span class="badge-alerta bg-amber-50 text-amber-800 border border-amber-200 mr-1 mb-1">CAMBIO POS</span>`
-      );
-    }
-    if (orden.cambio_estado) {
-      tags.push(
-        `<span class="badge-alerta bg-violet-50 text-violet-900 border border-violet-200 mr-1 mb-1">ACTUALIZADA</span>`
-      );
-    }
-
-    if (!alertas.length) {
-      if (!tags.length) {
-        return `<span class="badge-alerta bg-emerald-50 text-emerald-700 border border-emerald-200">NORMAL</span>`;
-      }
-      return tags.join("");
-    }
-
     const estilos = {
-      "0+2": "bg-amber-100 text-amber-900 border border-amber-300",
+      CITA_PROGRAMADA: "bg-sky-100 text-sky-900 border border-sky-300",
+      CITA_HOY: "bg-amber-100 text-amber-950 border border-amber-300",
       CITA_VENCIDA: "bg-red-100 text-red-900 border border-red-300",
-      CITA_HOY: "bg-sky-100 text-sky-900 border border-sky-300",
-      CITA_MARCA: "bg-cyan-50 text-cyan-900 border border-cyan-200",
+      "0+2": "bg-red-100 text-red-900 border border-red-300",
       CORCO: "bg-purple-100 text-purple-900 border border-purple-300",
       LISTO: "bg-emerald-100 text-emerald-900 border border-emerald-300",
       POMPX: "bg-blue-100 text-blue-900 border border-blue-300",
       LGTNR: "bg-fuchsia-100 text-fuchsia-900 border border-fuchsia-300",
       SUSPENDIDA: "bg-rose-100 text-rose-900 border border-rose-300",
-      TALLER: "bg-orange-100 text-orange-900 border border-orange-300",
       BAJADA_CORTE: "bg-rose-100 text-rose-900 border border-rose-300"
     };
 
-    return (
-      tags.join("") +
-      alertas
-        .map(
-          (a) =>
-            `<span class="badge-alerta ${
-              estilos[a] || "bg-slate-200 text-slate-800"
-            } mr-1 mb-1">${escaparHtml(a.replace("_", " "))}</span>`
-        )
-        .join("")
-    );
+    const clave = orden.estado_operativo || "BOLSA";
+    const clase = estilos[clave] || "bg-slate-100 text-slate-800 border border-slate-300";
+    return `<span class="badge-alerta ${clase}">${escaparHtml(orden.dilo_label)}</span>`;
   }
 
   function renderizarTabla() {
@@ -1092,7 +1046,7 @@
       if (cdpSel !== "TODOS" && o.cuadrilla_cdp !== cdpSel) return false;
       if (q) {
         const motivoBaja = o.motivo_baja || "";
-        const bloque = `${o.orden_trabajo} ${o.cliente} ${o.cuadrilla_cdp} ${o.estado_ruta} ${o.estado_operativo} ${o.memo_resumen} ${motivoBaja}`.toUpperCase();
+        const bloque = `${o.orden_trabajo} ${o.cliente} ${o.cuadrilla_cdp} ${o.estado_ruta} ${o.estado_operativo} ${o.dilo_label} ${o.memo_resumen} ${motivoBaja}`.toUpperCase();
         if (!bloque.includes(q)) return false;
       }
       return true;
@@ -1112,12 +1066,10 @@
         const esBaja = o.estado_ruta === "FUERA DEL CORTE";
         const fondoFila = esBaja
           ? "bg-slate-100/90 hover:bg-slate-200/70"
-          : o.alertas.includes("CITA_VENCIDA") || o.alertas.includes("0+2")
+          : o.estado_operativo === "CITA_VENCIDA" || o.estado_operativo === "0+2"
           ? "bg-red-50/50 hover:bg-red-50"
           : o.posicion_ruta !== null
           ? "bg-indigo-50/40 hover:bg-indigo-50/80"
-          : o.es_critica
-          ? "bg-amber-50/40 hover:bg-amber-50/80"
           : "hover:bg-slate-50";
 
         const marcaTec = o.tiene_tecnico_cdp
@@ -1132,7 +1084,7 @@
               o.orden_trabajo
             )}</td>
             <td class="py-2.5 px-3 whitespace-nowrap">${renderizarEstadoRuta(o)}</td>
-            <td class="py-2.5 px-3 min-w-[140px]">${renderizarBadges(o)}</td>
+            <td class="py-2.5 px-3 min-w-[190px]">${renderizarBadges(o)}</td>
             <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
               ${escaparHtml(o.cuadrilla_cdp)}
               ${marcaTec}
@@ -1387,21 +1339,22 @@
 
       let alertaFill = "DCFCE7";
       let alertaText = "166534";
-      if (alertaVal.startsWith("CITA HOY")) {
-        alertaFill = "FEF3C7";
-        alertaText = "92400E";
-      } else if (
-        alertaVal.startsWith("SUSPENDIDA") ||
+      if (alertaVal.includes("CITA HOY") || alertaVal.includes("CITA ")) {
+        alertaFill = "E0F2FE";
+        alertaText = "075985";
+      }
+      if (
+        alertaVal.includes("SUSPENDIDA") ||
         alertaVal.includes("VENCIDA") ||
-        alertaVal.includes("0+2") ||
+        alertaVal.includes("0+") ||
         alertaVal.includes("CORCO") ||
         alertaVal.includes("QUITADA")
       ) {
         alertaFill = "FEE2E2";
         alertaText = "991B1B";
       } else if (alertaVal.includes("LISTO")) {
-        alertaFill = "DBEAFE";
-        alertaText = "1E40AF";
+        alertaFill = "DCFCE7";
+        alertaText = "166534";
       }
 
       columnas.forEach((col, cIdx) => {
@@ -1420,8 +1373,6 @@
         else if (col === "TEC_ASIGNADO") st = estiloCelda(null, true, "0F172A", "center");
         else if (col === "ESTADO_RUTA_ETA") st = estiloCelda(rutaFill, true, rutaText, "center");
         else if (col === "ALERTA_OPERATIVA") st = estiloCelda(alertaFill, true, alertaText, "left");
-        else if (col === "DILO_AUTO" && String(val).includes("CITA HOY"))
-          st = estiloCelda(null, true, "0369A1", "center");
 
         ws[ref] = {
           v: val,
@@ -1435,7 +1386,7 @@
     const ultimaColLetra = XLSX.utils.encode_col(columnas.length - 1);
     ws["!ref"] = `A1:${ultimaColLetra}${ultimaFila}`;
     ws["!autofilter"] = { ref: `A${filaHeader}:${ultimaColLetra}${ultimaFila}` };
-    ws["!cols"] = columnas.map(() => ({ wch: 15 }));
+    ws["!cols"] = columnas.map(() => ({ wch: 16 }));
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Seguimiento_Operativo");
@@ -1467,10 +1418,11 @@
         mensajeImportacion.textContent = `Cargando ruta desde CSV ETA: ${archivo.name}...`;
       }
 
-      const procesarTextoCsv = (textoCrudo) => {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
         try {
           if (!window.Papa) throw new Error("No cargó PapaParse.");
-          const res = window.Papa.parse(textoCrudo, {
+          const res = window.Papa.parse(String(evt.target.result || ""), {
             header: true,
             skipEmptyLines: "greedy",
             delimitersToGuess: [",", ";", "\t", "|"]
@@ -1493,14 +1445,6 @@
           }
         }
       };
-
-      const reader = new FileReader();
-      reader.onload = (evt) => procesarTextoCsv(String(evt.target.result || ""));
-      reader.onerror = () => {
-        if (mensajeImportacion) {
-          mensajeImportacion.textContent = `No se pudo leer el archivo ${archivo.name}.`;
-        }
-      };
       reader.readAsText(archivo, "UTF-8");
     });
   }
@@ -1519,10 +1463,7 @@
           if (!window.XLSX) throw new Error("No cargó la librería XLSX.");
           const data = new Uint8Array(evt.target.result);
           const workbook = window.XLSX.read(data, { type: "array" });
-          const primeraHoja = workbook.SheetNames[0];
-          filasExcelBolsa = window.XLSX.utils.sheet_to_json(workbook.Sheets[primeraHoja], {
-            defval: ""
-          });
+          filasExcelBolsa = leerFilasExcelClaro(workbook);
           indexarExcelBolsa(filasExcelBolsa);
           const { nuevasCount, bajasCount } = ejecutarRefresh(false, "excel_bolsa");
           if (mensajeImportacion) {
@@ -1595,6 +1536,7 @@
   document.querySelectorAll(".kpi-card").forEach((btn) => {
     btn.addEventListener("click", () => {
       filtroActual = btn.getAttribute("data-filtro") || "TODAS";
+      guardarEstadoLocal();
       document.querySelectorAll(".kpi-card").forEach((b) => b.classList.remove("kpi-activa"));
       btn.classList.add("kpi-activa");
       renderizarTabla();
@@ -1610,12 +1552,60 @@
     }
   }, 60000);
 
+  // Acceso por perfiles (SEG BO sin clave y OviOne con ezequiel)
+  if (btnPerfilSegBo) {
+    btnPerfilSegBo.addEventListener("click", () => establecerUsuarioActivo("SEG BO"));
+  }
+  if (btnPerfilOviOne) {
+    btnPerfilOviOne.addEventListener("click", () => {
+      if (cajaPasswordOviOne) cajaPasswordOviOne.classList.remove("hidden");
+      if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
+      if (inputPasswordOviOne) {
+        inputPasswordOviOne.value = "";
+        inputPasswordOviOne.focus();
+      }
+    });
+  }
+  if (btnEntrarOviOne) btnEntrarOviOne.addEventListener("click", validarAccesoOviOne);
+  if (inputPasswordOviOne) {
+    inputPasswordOviOne.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") validarAccesoOviOne();
+    });
+  }
+  if (btnCambiarUsuario) {
+    btnCambiarUsuario.addEventListener("click", () => {
+      try {
+        sessionStorage.removeItem(SESION_USUARIO_KEY);
+      } catch (_) {}
+      if (cajaPasswordOviOne) cajaPasswordOviOne.classList.add("hidden");
+      if (pantallaAccesoUsuario) {
+        pantallaAccesoUsuario.classList.remove("hidden");
+        pantallaAccesoUsuario.style.display = "flex";
+      }
+    });
+  }
+
+  const usuarioGuardado = (() => {
+    try {
+      return sessionStorage.getItem(SESION_USUARIO_KEY) || "";
+    } catch (_) {
+      return "";
+    }
+  })();
+  if (usuarioGuardado === "SEG BO" || usuarioGuardado === "OviOne") {
+    establecerUsuarioActivo(usuarioGuardado);
+  }
+
+  // Restauración completa al dar F5
   const previoRaw = localStorage.getItem(STORAGE_KEY);
   if (previoRaw) {
     try {
       const previo = JSON.parse(previoRaw);
       if (previo.fechaCorte && fechaCorteInput) {
         fechaCorteInput.value = previo.fechaCorte;
+      }
+      if (previo.filtroActual) {
+        filtroActual = previo.filtroActual;
       }
       if (Array.isArray(previo.filasCsvEta)) filasCsvEta = previo.filasCsvEta;
       if (Array.isArray(previo.filasExcelBolsa)) {
@@ -1646,51 +1636,4 @@
   }
 
   verificarSupabase();
-  (function initAccesoRapido() {
-    const modal = document.getElementById("pantallaAccesoUsuario");
-    const segBoBtn = document.getElementById("btnPerfilSegBo");
-    const oviBtn = document.getElementById("btnPerfilOviOne");
-    const passBox = document.getElementById("cajaPasswordOviOne");
-    const passInput = document.getElementById("inputPasswordOviOne");
-    const passError = document.getElementById("errorPasswordOviOne");
-    const enterOviBtn = document.getElementById("btnEntrarOviOne");
-    const badgeUser = document.getElementById("badgeUsuarioActivo");
-
-   function entrar(user) {
-      try {
-        sessionStorage.setItem("torre_control_usuario_activo_v1", user);
-      } catch (_) {}
-      if (badgeUser) badgeUser.textContent = `Usuario: ${user}`;
-      if (modal) {
-        modal.classList.add("hidden");
-        modal.style.display = "none";
-      }
-    }
-
-    if (segBoBtn) {
-      segBoBtn.onclick = () => entrar("SEG BO");
-    }
-
-    if (oviBtn) {
-      oviBtn.onclick = () => {
-        if (passBox) passBox.classList.remove("hidden");
-        if (passError) passError.classList.add("hidden");
-        if (passInput) {
-          passInput.value = "";
-          passInput.focus();
-        }
-      };
-    }
-
-    if (enterOviBtn) {
-      enterOviBtn.onclick = () => {
-        if (inputPasswordOviOne && inputPasswordOviOne.value.trim() === "ezequiel") {
-          if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
-          entrarComo("OviOne");
-        } else if (errorPasswordOviOne) {
-          errorPasswordOviOne.classList.remove("hidden");
-        }
-      };
-    }
-  })();
 })();
