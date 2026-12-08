@@ -433,8 +433,22 @@
     const coment = claroItem ? claroItem.coment_excel : "";
     const razonSusp = etaItem ? etaItem.razon_suspension : "";
 
-    const fechaCitaDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
     const corteCal = fechaCalendarioLocal(fechaCorte);
+    const fechaCitaExcelDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
+    const fechaCitaComentDt = fechaCalendarioLocal(extraerFechaEnTexto(coment));
+
+    // Si COMENT trae una fecha de cita posterior o si FEC_CITA está vacía, usamos la de COMENT
+    let fechaCitaDt = fechaCitaExcelDt;
+    if (!fechaCitaDt && fechaCitaComentDt) {
+      fechaCitaDt = fechaCitaComentDt;
+    } else if (
+      fechaCitaExcelDt &&
+      fechaCitaComentDt &&
+      fechaCitaComentDt.getTime() > fechaCitaExcelDt.getTime()
+    ) {
+      fechaCitaDt = fechaCitaComentDt;
+    }
+
     const fechaProgStr = fechaCitaDt
       ? formatearFechaCorta(fechaCitaDt)
       : claroItem && claroItem.fecha_cita_texto
@@ -442,19 +456,17 @@
       : "-";
 
     let diasBolsaCalc = "";
-    if (!fechaCitaDt && claroItem) {
-      if (claroItem.dias_excel !== "") {
-        diasBolsaCalc = `${claroItem.dias_excel}d bolsa`;
-      } else if (claroItem.fec_reg_dt && corteCal) {
-        const diffBolsa = Math.max(
-          0,
-          Math.round((corteCal.getTime() - claroItem.fec_reg_dt.getTime()) / 86400000)
-        );
-        diasBolsaCalc = `${diffBolsa}d bolsa`;
-      }
+    if (claroItem && claroItem.dias_excel !== "") {
+      diasBolsaCalc = `${claroItem.dias_excel}d bolsa`;
+    } else if (claroItem && claroItem.fec_reg_dt && corteCal) {
+      const diffBolsa = Math.max(
+        0,
+        Math.round((corteCal.getTime() - claroItem.fec_reg_dt.getTime()) / 86400000)
+      );
+      diasBolsaCalc = `${diffBolsa}d bolsa`;
     }
 
-    let diasAtraso = 0;
+    let diasAtrasoCita = 0;
     let clasificacionCita = "SIN_FECHA";
     let diloLabel = "";
 
@@ -462,19 +474,17 @@
       const diffDias = Math.round((corteCal.getTime() - fechaCitaDt.getTime()) / 86400000);
       if (diffDias < 0) {
         clasificacionCita = "FUTURA";
-        diloLabel = `FUTURA (+${Math.abs(diffDias)}d)`;
+        diloLabel = `CITA FUTURA (${formatearFechaCorta(fechaCitaDt)})`;
       } else if (diffDias === 0) {
         clasificacionCita = "HOY";
-        diloLabel = "0+0";
+        diloLabel = "CITA HOY (0+0)";
       } else {
         clasificacionCita = "VENCIDA";
-        diasAtraso = diffDias;
-        diloLabel = mot ? `${mot} · 0+${diasAtraso}` : `0+${diasAtraso}`;
+        diasAtrasoCita = diffDias;
+        diloLabel = `CITA 0+${diasAtrasoCita}`;
       }
     } else if (mot) {
-      diloLabel = diasBolsaCalc ? `${mot} (${diasBolsaCalc})` : mot;
-    } else if (diasBolsaCalc) {
-      diloLabel = diasBolsaCalc;
+      diloLabel = mot;
     }
 
     const estadoOperativo = resolverEstadoOperativo(mot, coment, estadoEtaRaw, razonSusp);
@@ -484,8 +494,8 @@
     const alertas = [];
     if (etaItem) alertas.push("EN_RUTA_INICIADA");
     if (clasificacionCita === "VENCIDA") alertas.push("CITA_VENCIDA");
+    if (clasificacionCita === "VENCIDA" && diasAtrasoCita >= 2) alertas.push("0+2");
     if (clasificacionCita === "HOY") alertas.push("CITA_HOY");
-    if (diasAtraso >= 2) alertas.push("0+2");
     if (/CORCO|CORTO/.test(textoUpper) || estadoOperativo === "CORCO") alertas.push("CORCO");
     if (/LISTO/.test(textoUpper) || estadoOperativo === "LISTO") alertas.push("LISTO");
     if (/POMPX/.test(textoUpper) || estadoOperativo === "POMPX") alertas.push("POMPX");
@@ -512,7 +522,6 @@
     if (posicionRuta) partesResumen.push(`Ruta #${posicionRuta}`);
     if (textoClaro) partesResumen.push(textoClaro);
     else if (estadoEtaRaw) partesResumen.push(estadoEtaRaw);
-    if (diasBolsaCalc) partesResumen.push(diasBolsaCalc);
     if (razonSusp) partesResumen.push(`Susp: ${razonSusp}`);
 
     return {
@@ -531,7 +540,7 @@
       motivo_excel: mot,
       coment_excel: coment,
       dilo_label: diloLabel,
-      dias_atraso: diasAtraso,
+      dias_atraso: diasAtrasoCita,
       dias_excel: claroItem ? claroItem.dias_excel : "",
       op_excel: claroItem ? claroItem.op : "",
       cliente,
@@ -549,7 +558,6 @@
       es_critica: esCritica
     };
   }
-
   function horaADecimal(strHora) {
     if (!strHora) return null;
     const m = String(strHora).trim().match(/^(\d{1,2}):(\d{2})/);
