@@ -10,7 +10,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v12";
+  const STORAGE_KEY = "torre_control_seguimiento_v13";
 
   let supabaseClient = null;
   if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
@@ -155,6 +155,24 @@
     return "PENDIENTE";
   }
 
+  function resolverFechaCitaYEtiqueta(fila, fechaBaseDt, textoBase) {
+    const textoCompletoFila = Object.values(fila || {})
+      .map((v) => String(v || ""))
+      .join(" ");
+    const combinado = `${textoBase || ""} ${textoCompletoFila}`;
+    const tieneEtiquetaCita = /\b(CIPRO|CITA|RECITA)\b/i.test(combinado);
+    const matchFecha = combinado.match(/\b(\d{1,2}\/\d{1,2}\/\d{4})\b/);
+    const fechaTextoDt = matchFecha ? parsearFechaFlexible(matchFecha[1]) : null;
+
+    let fechaEfectivaDt = fechaBaseDt;
+    if (fechaTextoDt && tieneEtiquetaCita) {
+      if (!fechaEfectivaDt || fechaTextoDt.getTime() >= fechaEfectivaDt.getTime()) {
+        fechaEfectivaDt = fechaTextoDt;
+      }
+    }
+    return { fechaEfectivaDt, tieneEtiquetaCita };
+  }
+
   function indexarExcelBolsa(filasExcel) {
     mapaExcelPorSol = new Map();
     solicitudesExcluidasSet = new Set();
@@ -190,9 +208,10 @@
       const cliente = obtenerValorColumna(r, ["CLIENTE", "Nombre"]);
       const distri = obtenerValorColumna(r, ["DISTRI"]);
       const depto = obtenerValorColumna(r, ["DEP", "Departamento"]);
-      const fecCitaDt = parsearFechaFlexible(
+      const fecCitaRawDt = parsearFechaFlexible(
         obtenerValorColumna(r, ["FEC_CITA", "FECHA_CITA", "FECHA_PROGRAMACION", "Fecha Cita"])
       );
+      const { fechaEfectivaDt: fecCitaDt } = resolverFechaCitaYEtiqueta(r, fecCitaRawDt, "");
       const fecCitaISO = formatearFechaISO(fecCitaDt);
 
       if (!mapaExcelPorSol.has(solKey)) {
@@ -260,7 +279,8 @@
       "Orden de Trabajo",
       "orden_trabajo",
       "Numero de Orden Principal",
-      "ID"
+      "ID",
+      "N_SOL"
     ]);
     otRaw = otRaw.replace(/^["']+|["']+$/g, "").trim();
 
@@ -281,26 +301,51 @@
     const estadoRaw = obtenerValorColumna(fila, ["Estado"]) || "Pendiente";
     const estadoRuta = clasificarEstadoRuta(estadoRaw);
 
-    const tecnicoEta = (obtenerValorColumna(fila, ["Identificador Tecnico", "Tecnico"]) || "").toUpperCase();
+    const tecnicoEta = (
+      obtenerValorColumna(fila, ["Identificador Tecnico", "Tecnico", "COD_TEC"]) || ""
+    ).toUpperCase();
     const tieneTecnicoCdp =
       /^CDP\d+/i.test(tecnicoEta) || (cruceExcel && /^CDP\d+/i.test(cruceExcel.cod_tec));
     const cuadrilla =
       tecnicoEta || (cruceExcel && cruceExcel.cod_tec ? cruceExcel.cod_tec : "SIN_ASIGNAR");
 
-    const cliente = obtenerValorColumna(fila, ["Nombre"]) || (cruceExcel && cruceExcel.cliente) || "SIN NOMBRE";
+    const cliente =
+      obtenerValorColumna(fila, ["Nombre", "CLIENTE"]) ||
+      (cruceExcel && cruceExcel.cliente) ||
+      "SIN NOMBRE";
     const depto =
-      obtenerValorColumna(fila, ["Departamento"]) || (cruceExcel && cruceExcel.departamento) || "";
+      obtenerValorColumna(fila, ["Departamento", "DEP"]) ||
+      (cruceExcel && cruceExcel.departamento) ||
+      "";
     const muni = obtenerValorColumna(fila, ["Municipio/Canton", "Ciudad"]);
     const nodo =
-      obtenerValorColumna(fila, ["Nodo"]) || (cruceExcel && cruceExcel.distrito) || "";
+      obtenerValorColumna(fila, ["Nodo", "DISTRI"]) ||
+      (cruceExcel && cruceExcel.distrito) ||
+      "";
     const memo = obtenerValorColumna(fila, ["MEMO"]);
     const notas = obtenerValorColumna(fila, ["Notas"]);
     const razonSusp = obtenerValorColumna(fila, ["Razón de Suspension"]);
 
     const fechaEtaDt = parsearFechaFlexible(
-      obtenerValorColumna(fila, ["Fecha Programación", "Fecha", "Fecha Ruta", "Fecha Cita"])
+      obtenerValorColumna(fila, [
+        "Fecha Programación",
+        "Fecha",
+        "Fecha Ruta",
+        "Fecha Cita",
+        "FEC_CITA",
+        "FECHA_CITA"
+      ])
     );
-    const fechaProgDt = fechaEtaDt || (cruceExcel ? cruceExcel.fecha_cita_dt : null);
+    const fechaBaseDt = fechaEtaDt || (cruceExcel ? cruceExcel.fecha_cita_dt : null);
+    const textoAnalisis = `${memo} ${notas} ${razonSusp} ${subTipo} ${
+      cruceExcel ? cruceExcel.motivo_excel : ""
+    }`.toUpperCase();
+
+    const { fechaEfectivaDt: fechaProgDt } = resolverFechaCitaYEtiqueta(
+      fila,
+      fechaBaseDt,
+      textoAnalisis
+    );
     const fechaProgStr =
       formatearFechaISO(fechaProgDt) || obtenerValorColumna(fila, ["Fecha Programación"]);
     const fechaContratoStr = obtenerValorColumna(fila, ["Fecha Contrato"]);
@@ -313,9 +358,6 @@
         .map((l) => l.trim())
         .find((l) => l && !l.startsWith("*Numero de orden:")) || "";
 
-    const textoAnalisis = `${memo} ${notas} ${razonSusp} ${subTipo} ${
-      cruceExcel ? cruceExcel.motivo_excel : ""
-    }`.toUpperCase();
     const fechaContrato = parsearFechaFlexible(fechaContratoStr);
 
     const alertas = [];
