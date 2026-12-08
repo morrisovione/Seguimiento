@@ -10,7 +10,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v13";
+  const STORAGE_KEY = "torre_control_seguimiento_v14";
 
   let supabaseClient = null;
   if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
@@ -99,15 +99,26 @@
   }
 
   function parsearFechaFlexible(valor) {
-    if (!valor && valor !== 0) return null;
-    if (typeof valor === "number" && valor > 20000 && valor < 70000) {
+    if (valor === null || valor === undefined || valor === "") return null;
+    if (typeof valor === "number" && valor > 20000 && valor < 80000) {
       const ms = (valor - 25569) * 86400 * 1000;
       const dSerial = new Date(ms);
       return isNaN(dSerial.getTime())
         ? null
         : new Date(dSerial.getFullYear(), dSerial.getMonth(), dSerial.getDate());
     }
-    const limpio = String(valor).trim().split(" ")[0];
+    const strVal = String(valor).trim();
+    if (/^\d{5}(\.\d+)?$/.test(strVal)) {
+      const num = parseFloat(strVal);
+      if (num > 20000 && num < 80000) {
+        const ms = (num - 25569) * 86400 * 1000;
+        const dSerial = new Date(ms);
+        return isNaN(dSerial.getTime())
+          ? null
+          : new Date(dSerial.getFullYear(), dSerial.getMonth(), dSerial.getDate());
+      }
+    }
+    const limpio = strVal.split(" ")[0];
     if (!limpio) return null;
 
     let m = limpio.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
@@ -156,20 +167,30 @@
   }
 
   function resolverFechaCitaYEtiqueta(fila, fechaBaseDt, textoBase) {
-    const textoCompletoFila = Object.values(fila || {})
-      .map((v) => String(v || ""))
-      .join(" ");
+    const valores = Object.values(fila || {}).map((v) => String(v ?? "").trim());
+    const textoCompletoFila = valores.join(" ");
     const combinado = `${textoBase || ""} ${textoCompletoFila}`;
-    const tieneEtiquetaCita = /\b(CIPRO|CITA|RECITA)\b/i.test(combinado);
-    const matchFecha = combinado.match(/\b(\d{1,2}\/\d{1,2}\/\d{4})\b/);
-    const fechaTextoDt = matchFecha ? parsearFechaFlexible(matchFecha[1]) : null;
+    const tieneEtiquetaCita = /\b(CIPRO|CITA|RECITA|REPROG|AGENDA|CORCO|RETOMAR)\b/i.test(combinado);
 
     let fechaEfectivaDt = fechaBaseDt;
-    if (fechaTextoDt && tieneEtiquetaCita) {
-      if (!fechaEfectivaDt || fechaTextoDt.getTime() >= fechaEfectivaDt.getTime()) {
-        fechaEfectivaDt = fechaTextoDt;
+
+    for (const val of valores) {
+      if (/^\d{5}(\.\d+)?$/.test(val)) {
+        const dtNum = parsearFechaFlexible(val);
+        if (dtNum && (!fechaEfectivaDt || dtNum.getTime() > fechaEfectivaDt.getTime())) {
+          fechaEfectivaDt = dtNum;
+        }
       }
     }
+
+    const coincidenciasTexto = combinado.match(/\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\b/g) || [];
+    for (const rawFecha of coincidenciasTexto) {
+      const fDt = parsearFechaFlexible(rawFecha);
+      if (fDt && (!fechaEfectivaDt || fDt.getTime() > fechaEfectivaDt.getTime())) {
+        fechaEfectivaDt = fDt;
+      }
+    }
+
     return { fechaEfectivaDt, tieneEtiquetaCita };
   }
 
@@ -365,7 +386,14 @@
     if (textoAnalisis.includes("CORCO")) alertas.push("CORCO");
     if (textoAnalisis.includes("LISTO")) alertas.push("LISTO");
 
-    if (fechaProgDt && fechaProgDt.getTime() < fechaCorte.getTime()) {
+    const esGestionActivaSinCitaVencida = /\b(CORCO|RETOMAR\s*INST|SOL\.?\s*MODIFICADA)\b/i.test(
+      textoAnalisis
+    );
+    if (
+      fechaProgDt &&
+      fechaProgDt.getTime() < fechaCorte.getTime() &&
+      !esGestionActivaSinCitaVencida
+    ) {
       alertas.push("CITA_VENCIDA");
     }
 
@@ -1260,7 +1288,7 @@
     };
 
     ws["A2"] = {
-      v: `Corte: ${fechaHoraCorte} | Citas de Claro/GAIA sin vencidas viejas | Bajas de corte marcadas | Alerta tiempo: > 2h`,
+      v: `Corte: ${fechaHoraCorte} | Fechas seriales y GAIA/ETA normalizadas | Bajas de corte marcadas | Alerta tiempo: > 2h`,
       t: "s",
       s: { font: { name: "Calibri", sz: 9, italic: true, color: { rgb: "334155" } } }
     };
