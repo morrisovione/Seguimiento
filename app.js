@@ -1339,11 +1339,7 @@ async function verificarSupabase() {
     const ultimaColLetra = XLSX.utils.encode_col(columnas.length - 1);
     ws["!ref"] = `A1:${ultimaColLetra}${ultimaFila}`;
     ws["!autofilter"] = { ref: `A${filaHeader}:${ultimaColLetra}${ultimaFila}` };
-    ws["!cols"] = [
-      { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 18 }, { wch: 16 },
-      { wch: 26 }, { wch: 20 }, { wch: 20 }, { wch: 8 }, { wch: 9 },
-      { wch: 13 }, { wch: 34 }, { wch: 16 }, { wch: 56 }
-    ];
+    ws["!cols"] = columnas.map(() => ({ wch: 15 }));
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Seguimiento_Operativo");
