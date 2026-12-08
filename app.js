@@ -1428,4 +1428,70 @@
       indexarExcelBolsa(filasExcelBolsa);
       ejecutarRefresh(true, "manual");
       if (mensajeImportacion) {
-        mensajeImportacion.textContent =
+        mensajeImportacion.textContent = `Refresh ejecutado con fecha de corte ${
+          fechaCorteInput ? fechaCorteInput.value : formatearFechaISO(new Date())
+        }.`;
+      }
+    });
+  }
+
+  const btnCargarDesdeNube = document.getElementById("btnCargarDesdeNube");
+  if (btnCargarDesdeNube) {
+    btnCargarDesdeNube.addEventListener("click", () => cargarDesdeSupabase(false));
+  }
+
+  const btnSincronizarNube = document.getElementById("btnSincronizarNube");
+  if (btnSincronizarNube) {
+    btnSincronizarNube.addEventListener("click", () => sincronizarSupabase(false));
+  }
+
+  const btnDescargarExcelDepurado = document.getElementById("btnDescargarExcelDepurado");
+  if (btnDescargarExcelDepurado) {
+    btnDescargarExcelDepurado.addEventListener("click", descargarExcelDepurado);
+  }
+
+  const btnDescargarSeguimientoCsv = document.getElementById("btnDescargarSeguimientoCsv");
+  if (btnDescargarSeguimientoCsv) {
+    btnDescargarSeguimientoCsv.addEventListener("click", descargarSeguimientoCsv);
+  }
+
+  document.querySelectorAll(".kpi-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      filtroActual = btn.getAttribute("data-filtro") || "TODAS";
+      document.querySelectorAll(".kpi-card").forEach((b) => b.classList.remove("kpi-activa"));
+      btn.classList.add("kpi-activa");
+      renderizarTabla();
+    });
+  });
+
+  if (filtroCdp) filtroCdp.addEventListener("change", renderizarTabla);
+  if (buscadorInput) buscadorInput.addEventListener("input", renderizarTabla);
+
+  setInterval(() => {
+    if (ordenesActivas.length && horaSimuladaDecimal === null) {
+      renderizarSeguimientoRuta();
+    }
+  }, 60000);
+
+  const previoRaw = localStorage.getItem(STORAGE_KEY);
+  if (previoRaw) {
+    try {
+      const previo = JSON.parse(previoRaw);
+      if (Array.isArray(previo.filasExcelBolsa) && previo.filasExcelBolsa.length) {
+        filasExcelBolsa = previo.filasExcelBolsa;
+        indexarExcelBolsa(filasExcelBolsa);
+      }
+      if (Array.isArray(previo.filasCsvEta) && previo.filasCsvEta.length) {
+        filasCsvEta = previo.filasCsvEta;
+        ejecutarRefresh(false, "restauracion");
+        if (mensajeImportacion) {
+          mensajeImportacion.textContent = `Sesión restaurada al ${
+            fechaCorteInput ? fechaCorteInput.value : formatearFechaISO(new Date())
+          } (${ordenesActivas.length} órdenes activas).`;
+        }
+      }
+    } catch (_) {}
+  }
+
+  verificarSupabase();
+})();
