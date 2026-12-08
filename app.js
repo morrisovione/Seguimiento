@@ -1060,7 +1060,7 @@
       .join("");
   }
 
-  async function verificarSupabase() {
+async function verificarSupabase() {
     if (!estadoConexion) return;
     if (!supabaseClient) {
       estadoConexion.textContent = "Modo Local";
@@ -1069,8 +1069,14 @@
     try {
       const { error } = await supabaseClient
         .from("ordenes_operativas")
-        .select("id", { count: "exact", head: true });
-      if (error) throw error;
+        .select("*")
+        .limit(1);
+      if (error) {
+        estadoConexion.textContent = "Respaldo Local Activo";
+        estadoConexion.className =
+          "px-2.5 py-0.5 text-xs font-semibold bg-amber-900/80 text-amber-200 border border-amber-700 rounded";
+        return;
+      }
       estadoConexion.textContent = "Supabase Online · Tiempo Real";
       estadoConexion.className =
         "px-2.5 py-0.5 text-xs font-semibold bg-emerald-900/80 text-emerald-300 border border-emerald-700 rounded";
