@@ -54,17 +54,58 @@
 </head>
 <body class="min-h-screen">
 
+  <div id="pantallaAccesoUsuario" class="fixed inset-0 z-50 bg-slate-950/95 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-6 text-white shadow-2xl space-y-5">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-amber-400">Torre de Control · Acceso</div>
+        <h2 class="text-xl font-extrabold mt-1">Selecciona tu usuario</h2>
+        <p class="text-xs text-slate-400 mt-1">Elige el perfil para ingresar al tablero operativo.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button id="btnPerfilSegBo" type="button"
+          class="p-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-left transition">
+          <div class="text-sm font-extrabold text-white">SEG BO</div>
+          <div class="text-[11px] text-emerald-400 mt-1">Sin contraseña</div>
+        </button>
+
+        <button id="btnPerfilOviOne" type="button"
+          class="p-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-indigo-500/70 text-left transition">
+          <div class="text-sm font-extrabold text-white">OviOne</div>
+          <div class="text-[11px] text-amber-300 mt-1">Requiere contraseña</div>
+        </button>
+      </div>
+
+      <div id="cajaPasswordOviOne" class="hidden space-y-2.5 pt-2 border-t border-slate-800">
+        <label for="inputPasswordOviOne" class="block text-xs font-bold text-slate-300">
+          Contraseña para OviOne
+        </label>
+        <input id="inputPasswordOviOne" type="password" placeholder="Ingresa la contraseña"
+          class="w-full px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <div id="errorPasswordOviOne" class="hidden text-xs font-semibold text-rose-400">
+          Contraseña incorrecta.
+        </div>
+        <button id="btnEntrarOviOne" type="button"
+          class="w-full py-2 text-xs font-extrabold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition">
+          Entrar como OviOne
+        </button>
+      </div>
+    </div>
+  </div>
+
   <header class="bg-slate-900 text-white border-b border-slate-800 shadow-md">
     <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
       <div>
         <div class="flex flex-wrap items-center gap-2">
           <span class="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider bg-amber-500 text-slate-950 rounded">CONSTRUDEPORT · ZONA CENTRO</span>
+          <span id="badgeUsuarioActivo" class="px-2.5 py-0.5 text-xs font-bold bg-indigo-900 text-indigo-200 border border-indigo-700 rounded">Usuario: --</span>
+          <button id="btnCambiarUsuario" type="button" class="px-2.5 py-0.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 rounded">Cambiar usuario</button>
           <span id="estadoConexion" class="px-2.5 py-0.5 text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 rounded">Verificando Supabase...</span>
           <span id="estadoCruceExcel" class="px-2.5 py-0.5 text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 rounded">Excel Bolsa: Sin cargar</span>
           <span id="avisoExcluidos" class="hidden px-2.5 py-0.5 text-xs font-bold bg-rose-900 text-rose-100 border border-rose-700 rounded"></span>
         </div>
         <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight mt-1">Torre de Control Anti-Fuga, Refresh de Ruta y Seguimiento</h1>
-        <p class="text-xs text-slate-300">Bolsa real de Claro (FEC_CITA, MOT, COMENT, COD_TEC) con referencia de carga ETA, carritos y alertas de +2 horas.</p>
+        <p class="text-xs text-slate-300">Carga ETA para ruta/posición + Bolsa Claro (FEC_CITA, MOT, COMENT, COD_TEC) para citas, CORCO, LISTO, POMPX y alertas.</p>
       </div>
 
       <div class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 rounded-xl px-4 py-2.5">
@@ -86,15 +127,15 @@
     <section class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
         <div class="lg:col-span-4">
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">1. CSV ETA (Solo Referencia de Carga)</label>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">1. CSV ETA (Carga y Posición de Ruta)</label>
           <input id="inputCsvEta" type="file" accept=".csv,.txt"
             class="block w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-900 file:text-white hover:file:bg-slate-700 cursor-pointer border border-slate-300 rounded-lg bg-slate-50" />
         </div>
 
         <div class="lg:col-span-4">
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">2. Archivo Bolsa Claro (.xlsx / .xls) — Bolsa Real</label>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">2. Archivo Bolsa Claro (.xlsx / .xls)</label>
           <input id="inputExcelBolsa" type="file" accept=".xlsx,.xls"
-            class="block w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-700 file:text-white hover:file:bg-indigo-800 cursor-pointer border border-slate-300 rounded-lg bg-slate-50" />
+            class="block w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs font-bold file:bg-indigo-700 file:text-white hover:file:bg-indigo-800 cursor-pointer border border-slate-300 rounded-lg bg-slate-50" />
         </div>
 
         <div class="lg:col-span-2">
@@ -115,7 +156,7 @@
 
       <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
         <div id="mensajeImportacion" class="text-xs font-medium text-slate-700">
-          Listo. Sube el archivo de Bolsa Claro (.xlsx) como bolsa principal y opcionalmente el CSV de ETA como referencia de carga.
+          Listo. Sube el CSV de ETA para cargar la ruta y luego el archivo de Claro para citas, CORCO, LISTO y alertas.
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -145,7 +186,7 @@
       </button>
 
       <button type="button" data-filtro="EN_RUTA_INICIADA" class="kpi-card text-left bg-white p-3 rounded-xl border border-sky-300 shadow-sm hover:border-sky-500 transition">
-        <div class="text-[10px] font-bold uppercase text-sky-700">En Ruta / Iniciada</div>
+        <div class="text-[10px] font-bold uppercase text-sky-700">En Ruta / ETA</div>
         <div id="kpiEnRutaIniciada" class="text-xl font-black text-sky-700 mt-0.5">0</div>
         <div class="text-[10px] text-sky-700/80">En carga ETA</div>
       </button>
@@ -153,7 +194,7 @@
       <button type="button" data-filtro="0+2" class="kpi-card text-left bg-white p-3 rounded-xl border border-amber-300 shadow-sm hover:border-amber-500 transition">
         <div class="text-[10px] font-bold uppercase text-amber-700">Ventana 0+2</div>
         <div id="kpiCeroDos" class="text-xl font-black text-amber-600 mt-0.5">0</div>
-        <div class="text-[10px] text-amber-700/80">Días ≤ 2d</div>
+        <div class="text-[10px] text-amber-700/80">Atraso ≥ 2d</div>
       </button>
 
       <button type="button" data-filtro="CITA_VENCIDA" class="kpi-card text-left bg-white p-3 rounded-xl border border-red-300 shadow-sm hover:border-red-500 transition">
@@ -205,16 +246,15 @@
 
       <div class="flex flex-wrap gap-1.5 text-[10px] font-semibold mb-3">
         <span class="px-2 py-0.5 rounded bg-red-600 text-white">Carrito &gt; 2h / Alerta</span>
-        <span class="px-2 py-0.5 rounded bg-indigo-600 text-white">En Ruta / Iniciada</span>
+        <span class="px-2 py-0.5 rounded bg-indigo-600 text-white">En Ruta</span>
         <span class="px-2 py-0.5 rounded bg-emerald-600 text-white">LISTO</span>
         <span class="px-2 py-0.5 rounded bg-amber-500 text-slate-950">0+2</span>
         <span class="px-2 py-0.5 rounded bg-sky-600 text-white">Prog.</span>
-        <span class="px-2 py-0.5 rounded bg-slate-300 text-slate-800">Almuerzo</span>
       </div>
 
       <div id="timelineTecnicos" class="space-y-2 max-h-80 overflow-y-auto pr-1">
         <div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">
-          Sube el archivo de Bolsa Claro para visualizar el avance y el carrito de cada cuadrilla.
+          Sube el CSV de ETA para visualizar la ruta y el carrito de cada cuadrilla.
         </div>
       </div>
     </section>
@@ -243,7 +283,7 @@
           <thead>
             <tr>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Solicitud / OT</th>
-              <th class="py-3 px-3 font-bold uppercase tracking-wider">Estado Carga / Bolsa</th>
+              <th class="py-3 px-3 font-bold uppercase tracking-wider">Ruta / Posición</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Alertas / Dilo</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Técnico (COD_TEC)</th>
               <th class="py-3 px-3 font-bold uppercase tracking-wider">Días / FEC_CITA</th>
@@ -255,7 +295,7 @@
           <tbody id="tbodyOrdenes" class="divide-y divide-slate-200">
             <tr>
               <td colspan="8" class="py-10 text-center text-slate-500 font-medium">
-                No hay registros cargados todavía. Sube tu archivo de Bolsa Claro (.xlsx) arriba.
+                No hay registros cargados todavía. Sube el CSV de ETA arriba.
               </td>
             </tr>
           </tbody>
