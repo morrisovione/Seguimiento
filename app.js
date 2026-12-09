@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v26";
+  const STORAGE_KEY = "torre_control_seguimiento_v27";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -61,43 +61,61 @@
   const buscadorInput = document.getElementById("buscadorInput");
   const badgeFiltroActual = document.getElementById("badgeFiltroActual");
 
-  function inyectarControlesFaltantes() {
-    const tarjetasExistentes = document.querySelectorAll(".kpi-card");
-    if (tarjetasExistentes.length > 0) {
-      const contenedorKpi = tarjetasExistentes[0].parentElement;
-      if (contenedorKpi && !document.querySelector('[data-filtro="CERRADA_ETA"]')) {
-        const btnCompletadas = document.createElement("button");
-        btnCompletadas.type = "button";
-        btnCompletadas.className =
-          "kpi-card text-left p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100/80 transition shadow-sm";
-        btnCompletadas.setAttribute("data-filtro", "CERRADA_ETA");
-        btnCompletadas.innerHTML = `
-          <div class="text-[11px] font-extrabold uppercase tracking-wide text-emerald-800">COMPLETADAS (ETA)</div>
-          <div id="kpiCerradasEta" class="text-2xl font-black text-emerald-700 mt-1">0</div>
-          <div class="text-[11px] text-emerald-700 mt-0.5">Cerradas en ruta</div>
-        `;
-        contenedorKpi.appendChild(btnCompletadas);
+  function compactarYAnadirControles() {
+    const tarjetas = Array.from(document.querySelectorAll(".kpi-card"));
+    if (tarjetas.length > 0) {
+      const cont = tarjetas[0].parentElement;
+      if (cont) {
+        cont.classList.add("gap-2", "grid-cols-2", "sm:grid-cols-4", "lg:grid-cols-9");
       }
 
-      if (contenedorKpi && !document.querySelector('[data-filtro="MSV"]')) {
+      tarjetas.forEach((card) => {
+        card.classList.remove("p-4", "p-5", "p-6");
+        card.classList.add("p-2.5", "rounded-lg");
+        card.querySelectorAll("div, span, p").forEach((el) => {
+          if (el.classList.contains("text-3xl") || el.classList.contains("text-2xl")) {
+            el.classList.remove("text-3xl", "text-2xl");
+            el.classList.add("text-lg", "font-extrabold", "leading-tight");
+          } else if (el.classList.contains("text-xs")) {
+            el.classList.remove("text-xs");
+            el.classList.add("text-[10px]", "leading-tight");
+          }
+        });
+      });
+
+      if (cont && !document.querySelector('[data-filtro="CERRADA_ETA"]')) {
+        const btnComp = document.createElement("button");
+        btnComp.type = "button";
+        btnComp.className =
+          "kpi-card text-left p-2.5 rounded-lg border border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100 transition";
+        btnComp.setAttribute("data-filtro", "CERRADA_ETA");
+        btnComp.innerHTML = `
+          <div class="text-[10px] font-bold uppercase text-emerald-900 leading-tight">COMPLETADAS</div>
+          <div id="kpiCerradasEta" class="text-lg font-extrabold text-emerald-700 leading-tight mt-0.5">0</div>
+          <div class="text-[10px] text-emerald-800 leading-tight">Cerradas ETA</div>
+        `;
+        cont.appendChild(btnComp);
+      }
+
+      if (cont && !document.querySelector('[data-filtro="MSV"]')) {
         const btnMsv = document.createElement("button");
         btnMsv.type = "button";
         btnMsv.className =
-          "kpi-card text-left p-3.5 rounded-xl border border-cyan-300 bg-cyan-50/70 hover:bg-cyan-100/80 transition shadow-sm";
+          "kpi-card text-left p-2.5 rounded-lg border border-cyan-300 bg-cyan-50/80 hover:bg-cyan-100 transition";
         btnMsv.setAttribute("data-filtro", "MSV");
         btnMsv.innerHTML = `
-          <div class="text-[11px] font-extrabold uppercase tracking-wide text-cyan-900">EN SERVICIO (MSV)</div>
-          <div id="kpiMsv" class="text-2xl font-black text-cyan-700 mt-1">0</div>
-          <div class="text-[11px] text-cyan-800 mt-0.5">Puestas en servicio</div>
+          <div class="text-[10px] font-bold uppercase text-cyan-900 leading-tight">MSV / SERVICIO</div>
+          <div id="kpiMsv" class="text-lg font-extrabold text-cyan-700 leading-tight mt-0.5">0</div>
+          <div class="text-[10px] text-cyan-800 leading-tight">En servicio</div>
         `;
-        contenedorKpi.appendChild(btnMsv);
+        cont.appendChild(btnMsv);
       }
     }
 
     if (inputCsvEta && inputCsvEta.parentElement && !document.getElementById("badgeArchivoCsvGuardado")) {
       const bCsv = document.createElement("div");
       bCsv.id = "badgeArchivoCsvGuardado";
-      bCsv.className = "text-[11px] font-semibold text-indigo-700 mt-1 hidden";
+      bCsv.className = "text-[11px] font-semibold text-indigo-700 mt-1 hidden truncate";
       inputCsvEta.parentElement.appendChild(bCsv);
     }
 
@@ -108,7 +126,7 @@
     ) {
       const bXls = document.createElement("div");
       bXls.id = "badgeArchivoExcelGuardado";
-      bXls.className = "text-[11px] font-semibold text-emerald-700 mt-1 hidden";
+      bXls.className = "text-[11px] font-semibold text-emerald-700 mt-1 hidden truncate";
       inputExcelBolsa.parentElement.appendChild(bXls);
     }
   }
@@ -117,7 +135,8 @@
     const bCsv = document.getElementById("badgeArchivoCsvGuardado");
     if (bCsv) {
       if (nombreArchivoCsv) {
-        bCsv.textContent = `✓ Cargado: ${nombreArchivoCsv}`;
+        bCsv.textContent = `✓ ${nombreArchivoCsv}`;
+        bCsv.title = nombreArchivoCsv;
         bCsv.classList.remove("hidden");
       } else {
         bCsv.classList.add("hidden");
@@ -126,7 +145,8 @@
     const bXls = document.getElementById("badgeArchivoExcelGuardado");
     if (bXls) {
       if (nombreArchivoExcel) {
-        bXls.textContent = `✓ Cargado: ${nombreArchivoExcel}`;
+        bXls.textContent = `✓ ${nombreArchivoExcel}`;
+        bXls.title = nombreArchivoExcel;
         bXls.classList.remove("hidden");
       } else {
         bXls.classList.add("hidden");
@@ -463,10 +483,9 @@
       const fecCitaRaw = obtenerValorColumna(r, ["FEC_CITA"]);
       const fecRegRaw = obtenerValorColumna(r, ["FEC_REG"]);
       const fecCitaSerialDt = parsearFechaFlexible(fecCitaRaw, fechaCorte);
-      const fechaEnTextoDt = extraerFechaEnTexto(`${mot} ${coment}`, fechaCorte);
       const fecRegDt = parsearFechaFlexible(fecRegRaw, fechaCorte);
 
-      const fecCitaDt = fechaCalendarioLocal(fechaEnTextoDt || fecCitaSerialDt);
+      const fecCitaDt = fechaCalendarioLocal(fecCitaSerialDt);
       const fecCitaISO = formatearFechaISO(fecCitaDt);
       const fecCitaTexto = fecCitaDt ? formatearFechaCorta(fecCitaDt) : fecCitaRaw;
 
@@ -516,13 +535,13 @@
 
     if (estadoCruceExcel) {
       if (mapaExcelPorSol.size > 0 || filasExcluidasCount > 0) {
-        estadoCruceExcel.textContent = `Claro: ${mapaExcelPorSol.size} sol. (${filasExcluidasCount} excluidas)`;
+        estadoCruceExcel.textContent = `Claro: ${mapaExcelPorSol.size} (${filasExcluidasCount} excl.)`;
         estadoCruceExcel.className =
-          "px-2.5 py-0.5 text-xs font-semibold bg-indigo-900/90 text-indigo-200 border border-indigo-700 rounded";
+          "px-2 py-0.5 text-[11px] font-semibold bg-indigo-900/90 text-indigo-200 border border-indigo-700 rounded";
       } else {
         estadoCruceExcel.textContent = "Excel Bolsa: Sin cargar";
         estadoCruceExcel.className =
-          "px-2.5 py-0.5 text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 rounded";
+          "px-2 py-0.5 text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 rounded";
       }
     }
 
@@ -559,13 +578,11 @@
     const coment = claroItem ? String(claroItem.coment_excel || "").trim().toUpperCase() : "";
     const detallePost = claroItem ? String(claroItem.detalle_post_mot || "").trim() : "";
     const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
-    const esMsv = esMsvEnServicio(texto);
-    const msvTag = esMsv ? " · MSV (EN SERVICIO)" : "";
+    const esMsv = !cerradaEnEta && esMsvEnServicio(texto);
+    const msvTag = esMsv ? " · MSV" : "";
 
     const corteCal = fechaCalendarioLocal(fechaCorte);
-    const fechaCitaExcelDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
-    const fechaCitaComentDt = fechaCalendarioLocal(extraerFechaEnTexto(coment, corteCal));
-    const fechaCitaDt = fechaCitaComentDt || fechaCitaExcelDt;
+    const fechaCitaDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
 
     if (suspendidaEnEta) {
       const causaSuspension =
@@ -587,13 +604,13 @@
       return {
         tipoPrincipal: "CERRADA_ETA",
         alertaClave: "CERRADA_ETA",
-        diloTexto: `COMPLETADA EN ETA (${estadoEtaRaw})${msvTag}`,
+        diloTexto: `COMPLETADA EN ETA (${estadoEtaRaw})`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: false,
         cerradaEnEta: true,
         suspendidaEnEta: false,
-        esMsv
+        esMsv: false
       };
     }
 
@@ -602,7 +619,7 @@
       return {
         tipoPrincipal: "POMPX",
         alertaClave: "POMPX",
-        diloTexto: `ALERTA POMPX (MÁX. VIERNES) · ${estadoCargaLabel}${extra}${msvTag}`,
+        diloTexto: `POMPX (MÁX. VIERNES) · ${estadoCargaLabel}${extra}${msvTag}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true,
@@ -642,7 +659,8 @@
       };
     }
 
-    const esCita = Boolean(fechaCitaDt) || /\b(CITA|RECITA|CIPRO)\b/.test(texto);
+    const esMotivoDirecto = /^(LISTO|AUTOR)$/i.test(mot);
+    const esCita = !esMotivoDirecto && (Boolean(fechaCitaDt) || /\b(CITA|RECITA|CIPRO)\b/.test(mot));
     if (esCita && fechaCitaDt && corteCal) {
       const diffDias = Math.round((corteCal.getTime() - fechaCitaDt.getTime()) / 86400000);
       const fechaFmt = formatearFechaCorta(fechaCitaDt);
@@ -848,13 +866,6 @@
       avisos.push(`${sinCruceClaro.length} sol. de ETA sin cruce en Claro`);
     }
 
-    const citasSinFecha = ordenesVigentes.filter(
-      (o) => /\b(CITA|RECITA|CIPRO)\b/i.test(`${o.motivo_excel} ${o.coment_excel}`) && !o.fecha_prog_dt
-    );
-    if (citasSinFecha.length > 0) {
-      avisos.push(`${citasSinFecha.length} citas con fecha no legible`);
-    }
-
     const suspendidasSinMotivo = ordenesVigentes.filter(
       (o) => o.suspendida_en_eta && !o.razon_suspension && !o.detalle_post_mot
     );
@@ -925,21 +936,12 @@
         TEC: ord.cuadrilla_cdp,
         POSICION_TECNICO: ubicacionUnidad,
         ESTADO_ETA: ord.estado_eta_raw,
-        NCLI: ord.ncli_excel || "",
         CLIENTE: ord.cliente || "",
-        ND: ord.nd_excel || "",
         ACC: ord.producto_acc || "",
-        O: ord.op_excel || "",
-        DIAS: ord.dias_excel !== "" ? ord.dias_excel : "",
         FEC_CITA: fecCitaISO || ord.fecha_programacion || "",
         MOT: ord.motivo_excel || "",
         COMENTARIO_POST_MOTIVO: ord.detalle_post_mot || "",
-        COMENT: comentarioCompuesto,
-        DEP: ord.depto_excel || "",
-        CIUDAD: ord.distrito_excel || "",
-        BARRIO: ord.barrio_excel || "",
-        CALLE: ord.calle_excel || "",
-        NO: ord.num_casa_excel || ""
+        COMENT: comentarioCompuesto
       });
     }
 
@@ -951,21 +953,12 @@
         TEC: baj.cuadrilla_cdp,
         POSICION_TECNICO: `Fuera de ruta (${baj.cuadrilla_cdp})`,
         ESTADO_ETA: "Fuera del corte",
-        NCLI: baj.ncli_excel || "",
         CLIENTE: baj.cliente || "",
-        ND: baj.nd_excel || "",
         ACC: baj.producto_acc || "",
-        O: baj.op_excel || "",
-        DIAS: baj.dias_excel !== "" ? baj.dias_excel : "",
         FEC_CITA: formatearFechaISO(baj.fecha_prog_dt) || "",
         MOT: baj.motivo_excel || "",
         COMENTARIO_POST_MOTIVO: baj.detalle_post_mot || "",
-        COMENT: baj.motivo_baja || "",
-        DEP: baj.depto_excel || "",
-        CIUDAD: baj.distrito_excel || "",
-        BARRIO: baj.barrio_excel || "",
-        CALLE: baj.calle_excel || "",
-        NO: baj.num_casa_excel || ""
+        COMENT: baj.motivo_baja || ""
       });
     }
 
@@ -1104,7 +1097,7 @@
         : `<div class="text-emerald-800 mt-0.5">• <strong>Motor de validación:</strong> Sin inconsistencias críticas en carga.</div>`;
 
       detalleRefreshLog.innerHTML = `
-        <div>• <strong>Vigentes:</strong> ${ordenesActivas.length} · <strong>Completadas ETA:</strong> ${cerradasCount} · <strong>MSV (En servicio):</strong> ${msvCount} · <strong>Nuevas:</strong> ${nuevasCount} · <strong>Cambios posición:</strong> ${reordenadasCount} · <strong>Cambios estado:</strong> ${cambiosEstadoCount}</div>
+        <div>• <strong>Vigentes:</strong> ${ordenesActivas.length} · <strong>Completadas ETA:</strong> ${cerradasCount} · <strong>MSV:</strong> ${msvCount} · <strong>Nuevas:</strong> ${nuevasCount} · <strong>Cambios posición:</strong> ${reordenadasCount} · <strong>Cambios estado:</strong> ${cambiosEstadoCount}</div>
         <div>• <strong>Carga ETA:</strong> ${ordenesEta.length} · <strong>Quitadas/Bajas del corte:</strong> ${bajasDetectadas.length}${
         ejemplosBajas ? ` (${ejemplosBajas})` : ""
       }</div>
@@ -1186,7 +1179,7 @@
     guardarEstadoLocal();
     renderizarTabla();
 
-    const textoReporte = `Reporte Jefatura: ${cerradasEta.length} completadas/cerradas en ETA de ${enRuta.length} en ruta (${pendientesEta.length} pendientes, ${suspendidasEta.length} suspendidas, ${msvEta.length} MSV en servicio).`;
+    const textoReporte = `Reporte Jefatura: ${cerradasEta.length} completadas/cerradas en ETA de ${enRuta.length} en ruta (${pendientesEta.length} pendientes, ${suspendidasEta.length} suspendidas, ${msvEta.length} MSV).`;
     if (mensajeImportacion) {
       mensajeImportacion.innerHTML = `<strong>${escaparHtml(textoReporte)}</strong>`;
     } else {
@@ -1415,6 +1408,7 @@
       "0+2": "bg-red-100 text-red-900 border border-red-300",
       CORCO: "bg-purple-100 text-purple-900 border border-purple-300",
       LISTO: "bg-emerald-100 text-emerald-900 border border-emerald-300",
+      AUTOR: "bg-blue-100 text-blue-900 border border-blue-300",
       POMPX: "bg-red-100 text-red-950 border border-red-400 font-extrabold",
       LGTNR: "bg-fuchsia-100 text-fuchsia-900 border border-fuchsia-300",
       SUSPENDIDA: "bg-rose-100 text-rose-950 border border-rose-400 font-bold",
@@ -1488,16 +1482,16 @@
 
         return `
           <tr class="${fondoFila} transition">
-            <td class="py-2.5 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">${escaparHtml(
+            <td class="py-2 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">${escaparHtml(
               o.orden_trabajo
             )}</td>
-            <td class="py-2.5 px-3 whitespace-nowrap">${renderizarEstadoRuta(o)}</td>
-            <td class="py-2.5 px-3 min-w-[200px]">${renderizarBadges(o)}</td>
-            <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
+            <td class="py-2 px-3 whitespace-nowrap">${renderizarEstadoRuta(o)}</td>
+            <td class="py-2 px-3 min-w-[200px]">${renderizarBadges(o)}</td>
+            <td class="py-2 px-3 font-bold text-slate-800 whitespace-nowrap">
               ${escaparHtml(o.cuadrilla_cdp)}
               ${marcaTec}
             </td>
-            <td class="py-2.5 px-3 whitespace-nowrap">
+            <td class="py-2 px-3 whitespace-nowrap">
               <div class="text-slate-700"><span class="font-semibold">Días:</span> ${escaparHtml(
                 o.fecha_contrato || "-"
               )}</div>
@@ -1505,24 +1499,24 @@
                 o.fecha_programacion || "-"
               )}</div>
             </td>
-            <td class="py-2.5 px-3 max-w-[200px]">
+            <td class="py-2 px-3 max-w-[200px]">
               <div class="font-semibold text-slate-900 truncate" title="${escaparHtml(
                 o.cliente
               )}">${escaparHtml(o.cliente)}</div>
               <div class="text-[11px] text-slate-500 truncate">${escaparHtml(o.ubicacion)}</div>
             </td>
-            <td class="py-2.5 px-3 max-w-[270px]">
+            <td class="py-2 px-3 max-w-[270px]">
               <div class="${
                 esBaja ? "text-rose-900 font-medium" : "text-slate-800"
               } line-clamp-2" title="${escaparHtml(comentarioMostrar)}">${escaparHtml(
           comentarioMostrar
         )}</div>
             </td>
-            <td class="py-2.5 px-3 text-right whitespace-nowrap">
+            <td class="py-2 px-3 text-right whitespace-nowrap">
               <button type="button" onclick="encolarConsultaGaia('${escaparHtml(
                 o.numero_solicitud
               )}', '${escaparHtml(o.cuadrilla_cdp)}')"
-                class="px-2.5 py-1 text-[11px] font-bold rounded bg-slate-900 text-white hover:bg-blue-700 transition">
+                class="px-2 py-1 text-[11px] font-bold rounded bg-slate-900 text-white hover:bg-blue-700 transition">
                 Consultar GAIA
               </button>
             </td>
@@ -1816,7 +1810,7 @@
     URL.revokeObjectURL(url);
   }
 
-  inyectarControlesFaltantes();
+  compactarYAnadirControles();
 
   if (inputCsvEta) {
     inputCsvEta.addEventListener("change", (e) => {
