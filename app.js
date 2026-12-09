@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v27";
+  const STORAGE_KEY = "torre_control_seguimiento_v28";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -61,61 +61,81 @@
   const buscadorInput = document.getElementById("buscadorInput");
   const badgeFiltroActual = document.getElementById("badgeFiltroActual");
 
-  function compactarYAnadirControles() {
+  function aplicarEstiloMinimalistaYControles() {
+    if (!document.getElementById("torreMinimalLuxuryStyles")) {
+      const style = document.createElement("style");
+      style.id = "torreMinimalLuxuryStyles";
+      style.textContent = `
+        .kpi-grid-luxury {
+          display: grid !important;
+          grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)) !important;
+          gap: 0.45rem !important;
+        }
+        .kpi-card {
+          padding: 0.5rem 0.65rem !important;
+          border-radius: 0.6rem !important;
+          min-height: auto !important;
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+          transition: all 0.16s ease !important;
+        }
+        .kpi-card:hover {
+          transform: translateY(-1px);
+          box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07) !important;
+        }
+        .kpi-card.kpi-activa {
+          outline: 2px solid #0f172a !important;
+          outline-offset: -1px !important;
+        }
+        .kpi-card div:nth-child(1),
+        .kpi-card span:first-child {
+          font-size: 9.5px !important;
+          letter-spacing: 0.04em !important;
+          line-height: 1.15 !important;
+        }
+        .kpi-card div:nth-child(2) {
+          font-size: 1.15rem !important;
+          line-height: 1.2 !important;
+          margin-top: 0.15rem !important;
+          margin-bottom: 0.1rem !important;
+        }
+        .kpi-card div:nth-child(3) {
+          font-size: 9.5px !important;
+          line-height: 1.15 !important;
+          opacity: 0.85 !important;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
+    const btnMsvExistente = document.querySelector('[data-filtro="MSV"]');
+    if (btnMsvExistente) btnMsvExistente.remove();
+
     const tarjetas = Array.from(document.querySelectorAll(".kpi-card"));
     if (tarjetas.length > 0) {
       const cont = tarjetas[0].parentElement;
       if (cont) {
-        cont.classList.add("gap-2", "grid-cols-2", "sm:grid-cols-4", "lg:grid-cols-9");
+        cont.classList.add("kpi-grid-luxury");
       }
-
-      tarjetas.forEach((card) => {
-        card.classList.remove("p-4", "p-5", "p-6");
-        card.classList.add("p-2.5", "rounded-lg");
-        card.querySelectorAll("div, span, p").forEach((el) => {
-          if (el.classList.contains("text-3xl") || el.classList.contains("text-2xl")) {
-            el.classList.remove("text-3xl", "text-2xl");
-            el.classList.add("text-lg", "font-extrabold", "leading-tight");
-          } else if (el.classList.contains("text-xs")) {
-            el.classList.remove("text-xs");
-            el.classList.add("text-[10px]", "leading-tight");
-          }
-        });
-      });
 
       if (cont && !document.querySelector('[data-filtro="CERRADA_ETA"]')) {
         const btnComp = document.createElement("button");
         btnComp.type = "button";
         btnComp.className =
-          "kpi-card text-left p-2.5 rounded-lg border border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100 transition";
+          "kpi-card text-left border border-emerald-300/90 bg-emerald-50/70 hover:bg-emerald-100/70";
         btnComp.setAttribute("data-filtro", "CERRADA_ETA");
         btnComp.innerHTML = `
-          <div class="text-[10px] font-bold uppercase text-emerald-900 leading-tight">COMPLETADAS</div>
-          <div id="kpiCerradasEta" class="text-lg font-extrabold text-emerald-700 leading-tight mt-0.5">0</div>
-          <div class="text-[10px] text-emerald-800 leading-tight">Cerradas ETA</div>
+          <div class="font-bold uppercase text-emerald-900">COMPLETADAS</div>
+          <div id="kpiCerradasEta" class="font-extrabold text-emerald-700">0</div>
+          <div class="text-emerald-800">Cerradas ETA</div>
         `;
         cont.appendChild(btnComp);
-      }
-
-      if (cont && !document.querySelector('[data-filtro="MSV"]')) {
-        const btnMsv = document.createElement("button");
-        btnMsv.type = "button";
-        btnMsv.className =
-          "kpi-card text-left p-2.5 rounded-lg border border-cyan-300 bg-cyan-50/80 hover:bg-cyan-100 transition";
-        btnMsv.setAttribute("data-filtro", "MSV");
-        btnMsv.innerHTML = `
-          <div class="text-[10px] font-bold uppercase text-cyan-900 leading-tight">MSV / SERVICIO</div>
-          <div id="kpiMsv" class="text-lg font-extrabold text-cyan-700 leading-tight mt-0.5">0</div>
-          <div class="text-[10px] text-cyan-800 leading-tight">En servicio</div>
-        `;
-        cont.appendChild(btnMsv);
       }
     }
 
     if (inputCsvEta && inputCsvEta.parentElement && !document.getElementById("badgeArchivoCsvGuardado")) {
       const bCsv = document.createElement("div");
       bCsv.id = "badgeArchivoCsvGuardado";
-      bCsv.className = "text-[11px] font-semibold text-indigo-700 mt-1 hidden truncate";
+      bCsv.className = "text-[10.5px] font-semibold text-indigo-700 mt-1 hidden truncate";
       inputCsvEta.parentElement.appendChild(bCsv);
     }
 
@@ -126,7 +146,7 @@
     ) {
       const bXls = document.createElement("div");
       bXls.id = "badgeArchivoExcelGuardado";
-      bXls.className = "text-[11px] font-semibold text-emerald-700 mt-1 hidden truncate";
+      bXls.className = "text-[10.5px] font-semibold text-emerald-700 mt-1 hidden truncate";
       inputExcelBolsa.parentElement.appendChild(bXls);
     }
   }
@@ -260,8 +280,12 @@
       : new Date(dUtc.getUTCFullYear(), dUtc.getUTCMonth(), dUtc.getUTCDate());
   }
 
-  function parsearFechaFlexible(valor, referenciaCorte = null) {
+  // Lee YYYY-MM-DD (input date) o DD/MM/YYYY (Excel Claro / ETA) sin invertir día y mes
+  function parsearFechaFlexible(valor) {
     if (valor === null || valor === undefined || valor === "") return null;
+    if (valor instanceof Date && !isNaN(valor.getTime())) {
+      return fechaCalendarioLocal(valor);
+    }
     const fechaSerial = serialExcelAFecha(valor);
     if (fechaSerial) return fechaSerial;
 
@@ -282,36 +306,26 @@
       let anio = parseInt(m[3], 10);
       if (anio < 100) anio += 2000;
 
+      // Si el segundo número > 12, viene en formato MM/DD/YYYY
       if (p2 > 12 && p1 <= 12) {
         return fechaCalendarioLocal(new Date(anio, p1 - 1, p2));
       }
-      if (p1 > 12 && p2 <= 12) {
-        return fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
-      }
-
-      const dmy = fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
-      const mdy = fechaCalendarioLocal(new Date(anio, p1 - 1, p2));
-
-      if (referenciaCorte && dmy && mdy) {
-        const diffDmy = Math.abs(referenciaCorte.getTime() - dmy.getTime());
-        const diffMdy = Math.abs(referenciaCorte.getTime() - mdy.getTime());
-        return diffMdy < diffDmy ? mdy : dmy;
-      }
-      return dmy;
+      // Estándar Claro / El Salvador: DD/MM/YYYY
+      return fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
     }
     return null;
   }
 
   function obtenerFechaCorte() {
-    const parsed = fechaCorteInput ? parsearFechaFlexible(fechaCorteInput.value, null) : null;
+    const parsed = fechaCorteInput ? parsearFechaFlexible(fechaCorteInput.value) : null;
     return fechaCalendarioLocal(parsed || new Date());
   }
 
-  function extraerFechaEnTexto(texto, referenciaCorte = null) {
+  function extraerFechaEnTexto(texto) {
     if (!texto) return null;
     const matches = String(texto).match(/\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\b/g) || [];
     for (const raw of matches) {
-      const dt = parsearFechaFlexible(raw, referenciaCorte);
+      const dt = parsearFechaFlexible(raw);
       if (dt) return dt;
     }
     return null;
@@ -352,21 +366,36 @@
     return /\b(MSV|PUESTA\s*EN\s*SERVICIO|EN\s*SERVICIO)\b/i.test(String(texto || ""));
   }
 
+  // Conserva intactas fechas tipo 12/12/2026 sin romperlas por el carácter '/'
   function extraerDetallePosteriorAlMotivo(coment, mot) {
-    const txt = String(coment || "").trim();
+    let txt = String(coment || "").trim();
     if (!txt) return "";
-    const partesSlash = txt.split("/").map((p) => p.trim()).filter(Boolean);
-    if (partesSlash.length > 1) {
-      return partesSlash.slice(1).join(" · ");
-    }
+
     if (mot) {
-      const sinMot = txt.replace(new RegExp(`^\\b${mot}\\b[:\\-\\s]*`, "i"), "").trim();
-      if (sinMot && sinMot !== txt) return sinMot;
+      txt = txt.replace(new RegExp(`^\\b${mot}\\b[:\\-\\s]*`, "i"), "").trim();
     }
-    return txt;
+
+    // Si inicia con fecha completa DD/MM/YYYY /COD TEXTO, separamos respetando la fecha completa
+    const mFechaYResto = txt.match(
+      /^(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\s*(?:\/\s*([A-Z0-9]{1,5})\s*)?(.*)$/i
+    );
+    if (mFechaYResto) {
+      const fechaIntacta = mFechaYResto[1];
+      const subCod = (mFechaYResto[2] || "").trim();
+      const resto = (mFechaYResto[3] || "").replace(/^[\s\/\-:]+/, "").trim();
+      return [fechaIntacta, subCod, resto].filter(Boolean).join(" · ");
+    }
+
+    // Si empieza con /COD TEXTO (ej. "/H MBP SOL. ALFREDO")
+    const mSlashCod = txt.match(/^\/\s*([A-Z0-9]{1,5})\s+(.*)$/i);
+    if (mSlashCod) {
+      return `${mSlashCod[1].trim()} · ${mSlashCod[2].trim()}`;
+    }
+
+    return txt.replace(/^\/+/, "").trim();
   }
 
-  function extraerOrdenesDesdeEta(filasEta, fechaCorte) {
+  function extraerOrdenesDesdeEta(filasEta) {
     const contadorPorTecnico = new Map();
     const ordenesEta = [];
     const vistos = new Set();
@@ -410,7 +439,7 @@
       const estadoEtaRaw =
         obtenerValorColumna(f, ["Estado", "Estado Actividad", "Status"]) || "En Carga ETA";
       const fechaEtaRaw = obtenerValorColumna(f, ["Fecha", "Fecha Ruta", "Date"]);
-      const fechaEtaDt = parsearFechaFlexible(fechaEtaRaw, fechaCorte);
+      const fechaEtaDt = parsearFechaFlexible(fechaEtaRaw);
       const cliente = obtenerValorColumna(f, ["Cliente", "Nombre", "CLIENTE"]) || "SIN NOMBRE";
       const direccion = obtenerValorColumna(f, ["Dirección", "Direccion", "DISTRI", "DEP"]);
       const inicioHora = obtenerValorColumna(f, ["Inicio", "Hora Inicio"]);
@@ -461,7 +490,6 @@
     mapaExcelPorSol = new Map();
     solicitudesExcluidasSet = new Set();
     let filasExcluidasCount = 0;
-    const fechaCorte = obtenerFechaCorte();
 
     for (const r of filasExcel || []) {
       const nSolRaw = obtenerValorColumna(r, ["N_SOL"]);
@@ -482,10 +510,12 @@
 
       const fecCitaRaw = obtenerValorColumna(r, ["FEC_CITA"]);
       const fecRegRaw = obtenerValorColumna(r, ["FEC_REG"]);
-      const fecCitaSerialDt = parsearFechaFlexible(fecCitaRaw, fechaCorte);
-      const fecRegDt = parsearFechaFlexible(fecRegRaw, fechaCorte);
+      const fecCitaColDt = parsearFechaFlexible(fecCitaRaw);
+      const fechaEnComentDt = extraerFechaEnTexto(coment);
+      const fecRegDt = parsearFechaFlexible(fecRegRaw);
 
-      const fecCitaDt = fechaCalendarioLocal(fecCitaSerialDt);
+      // Si MOT es CITA o CIPRO y la fecha viene en COMENT (ej. 09/12/2026 /F ROP), priorizamos esa fecha
+      const fecCitaDt = fechaCalendarioLocal(fechaEnComentDt || fecCitaColDt);
       const fecCitaISO = formatearFechaISO(fecCitaDt);
       const fecCitaTexto = fecCitaDt ? formatearFechaCorta(fecCitaDt) : fecCitaRaw;
 
@@ -579,7 +609,6 @@
     const detallePost = claroItem ? String(claroItem.detalle_post_mot || "").trim() : "";
     const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
     const esMsv = !cerradaEnEta && esMsvEnServicio(texto);
-    const msvTag = esMsv ? " · MSV" : "";
 
     const corteCal = fechaCalendarioLocal(fechaCorte);
     const fechaCitaDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
@@ -590,7 +619,7 @@
       return {
         tipoPrincipal: "SUSPENDIDA",
         alertaClave: "SUSPENDIDA",
-        diloTexto: `SUSPENDIDA · ${causaSuspension}${msvTag}`,
+        diloTexto: `SUSPENDIDA · ${causaSuspension}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true,
@@ -619,7 +648,7 @@
       return {
         tipoPrincipal: "POMPX",
         alertaClave: "POMPX",
-        diloTexto: `POMPX (MÁX. VIERNES) · ${estadoCargaLabel}${extra}${msvTag}`,
+        diloTexto: `POMPX (MÁX. VIERNES) · ${estadoCargaLabel}${extra}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true,
@@ -634,7 +663,7 @@
       return {
         tipoPrincipal: "CORCO",
         alertaClave: "CORCO",
-        diloTexto: `${estadoCargaLabel} · CORCO${extra}${msvTag}`,
+        diloTexto: `${estadoCargaLabel} · CORCO${extra}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true,
@@ -649,7 +678,7 @@
       return {
         tipoPrincipal: "LGTNR",
         alertaClave: "LGTNR",
-        diloTexto: `${estadoCargaLabel} · LGTNR${extra}${msvTag}`,
+        diloTexto: `${estadoCargaLabel} · LGTNR${extra}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: true,
@@ -659,22 +688,21 @@
       };
     }
 
-    const esMotivoDirecto = /^(LISTO|AUTOR)$/i.test(mot);
-    const esCita = !esMotivoDirecto && (Boolean(fechaCitaDt) || /\b(CITA|RECITA|CIPRO)\b/.test(mot));
-    if (esCita && fechaCitaDt && corteCal) {
+    const esMotivoCita = /\b(CITA|RECITA|CIPRO)\b/.test(mot);
+    if (esMotivoCita && fechaCitaDt && corteCal) {
       const diffDias = Math.round((corteCal.getTime() - fechaCitaDt.getTime()) / 86400000);
       const fechaFmt = formatearFechaCorta(fechaCitaDt);
-      const extraMot = mot && !/^(CITA|RECITA|CIPRO)$/i.test(mot) ? ` [${mot}]` : "";
+      const tipoCitaTag = mot === "CIPRO" ? "CIPRO" : "CITA";
       const extraDet = detallePost ? ` · ${detallePost}` : "";
 
       if (diffDias < 0) {
         return {
           tipoPrincipal: "CITA_PROGRAMADA",
           alertaClave: "CITA_PROGRAMADA",
-          diloTexto: `${estadoCargaLabel} · CITA ${fechaFmt}${extraMot}${extraDet}${msvTag}`,
+          diloTexto: `${estadoCargaLabel} · ${tipoCitaTag} ${fechaFmt}${extraDet}`,
           fechaCitaDt,
           diasAtraso: 0,
-          esCritica: !estaCargadaEta,
+          esCritica: false,
           cerradaEnEta: false,
           suspendidaEnEta: false,
           esMsv
@@ -684,7 +712,7 @@
         return {
           tipoPrincipal: "CITA_HOY",
           alertaClave: "CITA_HOY",
-          diloTexto: `${estadoCargaLabel} · CITA HOY (${fechaFmt})${extraMot}${extraDet}${msvTag}`,
+          diloTexto: `${estadoCargaLabel} · ${tipoCitaTag} HOY (${fechaFmt})${extraDet}`,
           fechaCitaDt,
           diasAtraso: 0,
           esCritica: true,
@@ -697,7 +725,7 @@
         return {
           tipoPrincipal: "CITA_0_1",
           alertaClave: "0+1",
-          diloTexto: `${estadoCargaLabel} · 0+1 (${fechaFmt})${extraMot}${extraDet}${msvTag}`,
+          diloTexto: `${estadoCargaLabel} · 0+1 ${tipoCitaTag} (${fechaFmt})${extraDet}`,
           fechaCitaDt,
           diasAtraso: 1,
           esCritica: true,
@@ -708,8 +736,8 @@
       }
       return {
         tipoPrincipal: "CITA_VENCIDA",
-        alertaClave: diffDias >= 2 ? "0+2" : "CITA_VENCIDA",
-        diloTexto: `${estadoCargaLabel} · CITA VENCIDA 0+${diffDias} (${fechaFmt})${extraMot}${extraDet}${msvTag}`,
+        alertaClave: "0+2",
+        diloTexto: `${estadoCargaLabel} · ${tipoCitaTag} VENCIDA 0+${diffDias} (${fechaFmt})${extraDet}`,
         fechaCitaDt,
         diasAtraso: diffDias,
         esCritica: true,
@@ -724,7 +752,7 @@
       return {
         tipoPrincipal: mot,
         alertaClave: mot,
-        diloTexto: `${estadoCargaLabel} · ${mot}${extraDet}${msvTag}`,
+        diloTexto: `${estadoCargaLabel} · ${mot}${extraDet}`,
         fechaCitaDt,
         diasAtraso: 0,
         esCritica: /LISTO/i.test(mot),
@@ -736,9 +764,9 @@
 
     const extraSinMot = detallePost ? ` · ${detallePost}` : "";
     return {
-      tipoPrincipal: esMsv ? "MSV" : estaCargadaEta ? "EN_RUTA" : "BOLSA",
-      alertaClave: esMsv ? "MSV" : estaCargadaEta ? "EN_RUTA_INICIADA" : "BOLSA",
-      diloTexto: `${estadoCargaLabel}${extraSinMot}${msvTag}`,
+      tipoPrincipal: estaCargadaEta ? "EN_RUTA" : "BOLSA",
+      alertaClave: estaCargadaEta ? "EN_RUTA_INICIADA" : "BOLSA",
+      diloTexto: `${estadoCargaLabel}${extraSinMot}`,
       fechaCitaDt,
       diasAtraso: 0,
       esCritica: false,
@@ -790,9 +818,6 @@
     if (def.alertaClave === "0+2") {
       alertas.push("CITA_VENCIDA");
     }
-    if (def.esMsv && !alertas.includes("MSV")) {
-      alertas.push("MSV");
-    }
 
     const cliente =
       (claroItem && claroItem.cliente) ||
@@ -807,10 +832,9 @@
     const partesResumen = [];
     if (posicionRuta) partesResumen.push(`Ruta #${posicionRuta}`);
     if (etaItem && estadoEtaRaw) partesResumen.push(`ETA: ${estadoEtaRaw}`);
-    if (def.esMsv) partesResumen.push("MSV (En servicio)");
     if (razonSusp) partesResumen.push(`Causa susp: ${razonSusp}`);
     if (mot) partesResumen.push(`MOT: ${mot}`);
-    if (detallePostMot) partesResumen.push(`Detalle: ${detallePostMot}`);
+    if (detallePostMot) partesResumen.push(detallePostMot);
     else if (coment) partesResumen.push(coment);
 
     return {
@@ -923,8 +947,7 @@
 
       const comentarioCompuesto = [
         ord.razon_suspension ? `SUSPENSION: ${ord.razon_suspension}` : "",
-        ord.detalle_post_mot ? `DETALLE: ${ord.detalle_post_mot}` : "",
-        ord.coment_excel || ""
+        ord.detalle_post_mot || ord.coment_excel || ""
       ]
         .filter(Boolean)
         .join(" | ");
@@ -985,7 +1008,7 @@
     const fechaCorte = obtenerFechaCorte();
     const mapaPrevioPorSol = new Map(ordenesActivas.map((o) => [o.numero_solicitud, o]));
 
-    const ordenesEta = extraerOrdenesDesdeEta(filasCsvEta, fechaCorte);
+    const ordenesEta = extraerOrdenesDesdeEta(filasCsvEta);
     const mapaEtaPorSol = new Map(ordenesEta.map((o) => [o.numero_solicitud, o]));
 
     const nuevasActivas = [];
@@ -1068,7 +1091,6 @@
     const reordenadasCount = ordenesActivas.filter((o) => o.cambio_posicion).length;
     const cambiosEstadoCount = ordenesActivas.filter((o) => o.cambio_estado).length;
     const cerradasCount = ordenesActivas.filter((o) => o.cerrada_en_eta).length;
-    const msvCount = ordenesActivas.filter((o) => o.es_msv).length;
     const avisosMotor = ejecutarMotorValidacionErrores(ordenesEta, ordenesActivas);
 
     if (
@@ -1097,7 +1119,7 @@
         : `<div class="text-emerald-800 mt-0.5">• <strong>Motor de validación:</strong> Sin inconsistencias críticas en carga.</div>`;
 
       detalleRefreshLog.innerHTML = `
-        <div>• <strong>Vigentes:</strong> ${ordenesActivas.length} · <strong>Completadas ETA:</strong> ${cerradasCount} · <strong>MSV:</strong> ${msvCount} · <strong>Nuevas:</strong> ${nuevasCount} · <strong>Cambios posición:</strong> ${reordenadasCount} · <strong>Cambios estado:</strong> ${cambiosEstadoCount}</div>
+        <div>• <strong>Vigentes:</strong> ${ordenesActivas.length} · <strong>Completadas ETA:</strong> ${cerradasCount} · <strong>Nuevas:</strong> ${nuevasCount} · <strong>Cambios posición:</strong> ${reordenadasCount} · <strong>Cambios estado:</strong> ${cambiosEstadoCount}</div>
         <div>• <strong>Carga ETA:</strong> ${ordenesEta.length} · <strong>Quitadas/Bajas del corte:</strong> ${bajasDetectadas.length}${
         ejemplosBajas ? ` (${ejemplosBajas})` : ""
       }</div>
@@ -1120,8 +1142,7 @@
       totalEnCarga: ordenesEta.length,
       nuevasCount,
       bajasCount: bajasDetectadas.length,
-      cerradasCount,
-      msvCount
+      cerradasCount
     };
   }
 
@@ -1149,7 +1170,6 @@
       if (el) el.textContent = val;
     };
     const cerradasTotal = ordenesActivas.filter((o) => o.cerrada_en_eta).length;
-    const msvTotal = ordenesActivas.filter((o) => o.es_msv).length;
 
     setText("kpiTotal", ordenesActivas.length);
     setText(
@@ -1164,7 +1184,6 @@
     setText("kpiCorco", ordenesActivas.filter((o) => o.alertas.includes("CORCO")).length);
     setText("kpiListo", ordenesActivas.filter((o) => o.alertas.includes("LISTO")).length);
     setText("kpiCerradasEta", cerradasTotal);
-    setText("kpiMsv", msvTotal);
     setText("kpiBajas", ordenesBajasCorte.length);
   }
 
@@ -1173,13 +1192,12 @@
     const cerradasEta = enRuta.filter((o) => o.cerrada_en_eta);
     const pendientesEta = enRuta.filter((o) => !o.cerrada_en_eta && !o.suspendida_en_eta);
     const suspendidasEta = enRuta.filter((o) => o.suspendida_en_eta);
-    const msvEta = ordenesActivas.filter((o) => o.es_msv);
 
     filtroActual = "CERRADA_ETA";
     guardarEstadoLocal();
     renderizarTabla();
 
-    const textoReporte = `Reporte Jefatura: ${cerradasEta.length} completadas/cerradas en ETA de ${enRuta.length} en ruta (${pendientesEta.length} pendientes, ${suspendidasEta.length} suspendidas, ${msvEta.length} MSV).`;
+    const textoReporte = `Reporte Jefatura: ${cerradasEta.length} completadas/cerradas en ETA de ${enRuta.length} en ruta (${pendientesEta.length} pendientes, ${suspendidasEta.length} suspendidas).`;
     if (mensajeImportacion) {
       mensajeImportacion.innerHTML = `<strong>${escaparHtml(textoReporte)}</strong>`;
     } else {
@@ -1399,7 +1417,6 @@
   function renderizarBadges(orden) {
     const estilos = {
       CERRADA_ETA: "bg-emerald-100 text-emerald-950 border border-emerald-400 font-bold",
-      MSV: "bg-cyan-100 text-cyan-950 border border-cyan-400 font-bold",
       CITA_PROGRAMADA: "bg-sky-100 text-sky-900 border border-sky-300",
       CITA_HOY: "bg-amber-100 text-amber-950 border border-amber-300",
       CITA_0_1: "bg-amber-100 text-amber-950 border border-amber-300",
@@ -1434,8 +1451,6 @@
         if (!o.es_critica || o.estado_ruta === "FUERA DEL CORTE") return false;
       } else if (filtroActual === "CERRADA_ETA") {
         if (o.estado_ruta === "FUERA DEL CORTE" || !o.cerrada_en_eta) return false;
-      } else if (filtroActual === "MSV") {
-        if (o.estado_ruta === "FUERA DEL CORTE" || !o.es_msv) return false;
       } else {
         if (o.estado_ruta === "FUERA DEL CORTE" || !o.alertas.includes(filtroActual)) return false;
       }
@@ -1755,7 +1770,7 @@
       } else if (diloVal.includes("0+1")) {
         diloFill = "FEF3C7";
         diloText = "92400E";
-      } else if (diloVal.includes("CITA")) {
+      } else if (diloVal.includes("CITA") || diloVal.includes("CIPRO")) {
         diloFill = "FEF9C3";
         diloText = "0F172A";
       } else if (diloVal.includes("COMPLETADA") || diloVal.includes("CERRADA") || diloVal.includes("LISTO")) {
@@ -1810,7 +1825,7 @@
     URL.revokeObjectURL(url);
   }
 
-  compactarYAnadirControles();
+  aplicarEstiloMinimalistaYControles();
 
   if (inputCsvEta) {
     inputCsvEta.addEventListener("change", (e) => {
@@ -1835,11 +1850,11 @@
           filasCsvEta = Array.isArray(res.data) ? res.data : [];
           if (!filasCsvEta.length) throw new Error("El archivo CSV está vacío o sin filas válidas.");
 
-          const { totalEnCarga, cerradasCount, msvCount } = ejecutarRefresh(false, "csv_eta");
+          const { totalEnCarga, cerradasCount } = ejecutarRefresh(false, "csv_eta");
           if (mensajeImportacion) {
             mensajeImportacion.innerHTML = `<strong>${escaparHtml(
               archivo.name
-            )}</strong> actualizado como ETA: <strong>${totalEnCarga}</strong> en ruta (<strong>${cerradasCount}</strong> completadas, <strong>${msvCount}</strong> MSV, <strong>${
+            )}</strong> actualizado como ETA: <strong>${totalEnCarga}</strong> en ruta (<strong>${cerradasCount}</strong> completadas, <strong>${
               ordenesActivas.length
             }</strong> activas).`;
           }
@@ -1870,13 +1885,13 @@
           const workbook = window.XLSX.read(data, { type: "array" });
           filasExcelBolsa = leerFilasExcelClaro(workbook);
           indexarExcelBolsa(filasExcelBolsa);
-          const { nuevasCount, bajasCount, msvCount } = ejecutarRefresh(false, "excel_bolsa");
+          const { nuevasCount, bajasCount } = ejecutarRefresh(false, "excel_bolsa");
           if (mensajeImportacion) {
             mensajeImportacion.innerHTML = `<strong>${escaparHtml(
               archivo.name
             )}</strong> actualizado sobre carga: <strong>${
               ordenesActivas.length
-            }</strong> activas (${nuevasCount} nuevas, ${bajasCount} bajas, ${msvCount} MSV), <strong>${
+            }</strong> activas (${nuevasCount} nuevas, ${bajasCount} bajas), <strong>${
               solicitudesExcluidasSet.size
             }</strong> excluidas en bolsa.`;
           }
@@ -2015,7 +2030,7 @@
       if (previo.fechaCorte && fechaCorteInput) {
         fechaCorteInput.value = previo.fechaCorte;
       }
-      if (previo.filtroActual) {
+      if (previo.filtroActual && previo.filtroActual !== "MSV") {
         filtroActual = previo.filtroActual;
       }
       if (previo.nombreArchivoCsv) nombreArchivoCsv = previo.nombreArchivoCsv;
@@ -2038,8 +2053,7 @@
         renderizarTabla();
         if (mensajeImportacion) {
           const cerradasPrev = ordenesActivas.filter((o) => o.cerrada_en_eta).length;
-          const msvPrev = ordenesActivas.filter((o) => o.es_msv).length;
-          mensajeImportacion.textContent = `Sesión conservada al recargar (${ordenesActivas.length} órdenes · ${cerradasPrev} completadas · ${msvPrev} MSV).`;
+          mensajeImportacion.textContent = `Sesión conservada al recargar (${ordenesActivas.length} órdenes · ${cerradasPrev} completadas).`;
         }
       }
     } catch (_) {}
