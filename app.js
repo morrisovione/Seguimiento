@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v22";
+  const STORAGE_KEY = "torre_control_seguimiento_v23";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -217,6 +217,25 @@
     return CODIGOS_NO_OCUPADOS.filter((code) => new RegExp(`\\b${code}\\b`, "i").test(upper));
   }
 
+  function esEstadoCerradoEta(estadoRaw) {
+    return /\b(completad[oa]|finalizad[oa]|cerrad[oa]|ejecutad[oa]|completed|closed|done|finished)\b/i.test(
+      String(estadoRaw || "")
+    );
+  }
+
+  function esEstadoIniciadoEta(estadoRaw) {
+    return /\b(iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|started|enroute)\b/i.test(
+      String(estadoRaw || "")
+    );
+  }
+
+  function esEstadoSuspendidoEta(estadoRaw, razonSusp) {
+    if (String(razonSusp || "").trim() !== "") return true;
+    return /\b(suspendid[oa]|suspended|cancelad[oa]|no\s*completad[oa])\b/i.test(
+      String(estadoRaw || "")
+    );
+  }
+
   function extraerOrdenesDesdeEta(filasEta) {
     const contadorPorTecnico = new Map();
     const ordenesEta = [];
@@ -253,12 +272,19 @@
       contadorPorTecnico.set(tecnico, siguientePos);
       const posicionRuta = posNum || siguientePos;
 
-      const estadoEtaRaw = obtenerValorColumna(f, ["Estado"]) || "En Carga ETA";
+      const estadoEtaRaw = obtenerValorColumna(f, ["Estado", "Estado Actividad", "Status"]) || "En Carga ETA";
       const cliente = obtenerValorColumna(f, ["Cliente", "Nombre", "CLIENTE"]) || "SIN NOMBRE";
       const direccion = obtenerValorColumna(f, ["Dirección", "Direccion", "DISTRI", "DEP"]);
-      const inicioHora = obtenerValorColumna(f, ["Inicio"]);
-      const finHora = obtenerValorColumna(f, ["Finalización", "Finalizacion"]);
-      const razonSusp = obtenerValorColumna(f, ["Razón de Suspension", "Razon de Suspension"]);
+      const inicioHora = obtenerValorColumna(f, ["Inicio", "Hora Inicio"]);
+      const finHora = obtenerValorColumna(f, ["Finalización", "Finalizacion", "Hora Fin"]);
+      const razonSusp = obtenerValorColumna(f, [
+        "Razón de Suspension",
+        "Razon de Suspension",
+        "Motivo Suspension",
+        "Motivo de Suspension",
+        "Notas",
+        "Observaciones"
+      ]);
 
       ordenesEta.push({
         orden_trabajo: otRaw.toUpperCase(),
@@ -302,8 +328,8 @@
       const solKey = extraerNumeroSolicitud(nSolRaw);
       if (!solKey) continue;
 
-      const mot = obtenerValorColumna(r, ["MOT"]).toUpperCase();
-      const coment = obtenerValorColumna(r, ["COMENT"]);
+      const mot = obtenerValorColumna(r, ["MOT", "MOTIVO"]).toUpperCase();
+      const coment = obtenerValorColumna(r, ["COMENT", "COMENTARIO"]);
       const respMot = obtenerValorColumna(r, ["RESPONSABLE_MOTIVO"]).toUpperCase();
       const acc = obtenerValorColumna(r, ["ACC"]);
       const codsExcluidos = detectarCodigoNoOcupado(`${mot} ${acc}`);
@@ -327,12 +353,17 @@
       const diasRaw = obtenerValorColumna(r, ["DIAS"]);
       const diasNum =
         diasRaw && !isNaN(parseFloat(diasRaw)) ? Number(parseFloat(diasRaw).toFixed(1)) : "";
-      const op = obtenerValorColumna(r, ["OP"]).toUpperCase();
-      const codTec = obtenerValorColumna(r, ["COD_TEC"]).toUpperCase();
+      const op = obtenerValorColumna(r, ["OP", "O"]).toUpperCase();
+      const codTec = obtenerValorColumna(r, ["COD_TEC", "TEC", "CUADRILLA"]).toUpperCase();
       const tecnicoNombre = obtenerValorColumna(r, ["TECNICO"]);
       const cliente = obtenerValorColumna(r, ["CLIENTE"]);
-      const distri = obtenerValorColumna(r, ["DISTRI"]);
+      const ncli = obtenerValorColumna(r, ["NCLI"]);
+      const nd = obtenerValorColumna(r, ["ND"]);
+      const distri = obtenerValorColumna(r, ["DISTRI", "CIUDAD"]);
       const depto = obtenerValorColumna(r, ["DEP"]);
+      const barrio = obtenerValorColumna(r, ["BARRIO"]);
+      const calle = obtenerValorColumna(r, ["CALLE"]);
+      const numCasa = obtenerValorColumna(r, ["NO", "NUM"]);
       const producto = obtenerValorColumna(r, ["PRODUCTO"]);
 
       if (!mapaExcelPorSol.has(solKey)) {
@@ -347,8 +378,13 @@
           cod_tec: codTec,
           tecnico_nombre: tecnicoNombre,
           cliente,
+          ncli,
+          nd,
           distrito: distri,
           departamento: depto,
+          barrio,
+          calle,
+          num_casa: numCasa,
           fecha_cita_iso: fecCitaISO,
           fecha_cita_texto: fecCitaTexto,
           fecha_cita_dt: fecCitaDt
@@ -380,11 +416,24 @@
 
   function definirTipoSolicitud(etaItem, claroItem, fechaCorte) {
     const estaCargadaEta = Boolean(etaItem);
-    const estadoCargaLabel = estaCargadaEta ? "CARGADA EN ETA" : "NO CARGADA";
+    const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "").trim() : "";
+    const razonSusp = etaItem ? String(etaItem.razon_suspension || "").trim() : "";
+    const cerradaEnEta = estaCargadaEta && esEstadoCerradoEta(estadoEtaRaw);
+    const iniciadaEnEta = estaCargadaEta && esEstadoIniciadoEta(estadoEtaRaw);
+    const suspendidaEnEta = estaCargadaEta && esEstadoSuspendidoEta(estadoEtaRaw, razonSusp);
+
+    const estadoCargaLabel = cerradaEnEta
+      ? "CERRADA EN ETA"
+      : suspendidaEnEta
+      ? "SUSPENDIDA EN ETA"
+      : iniciadaEnEta
+      ? "INICIADA EN ETA"
+      : estaCargadaEta
+      ? "CARGADA EN ETA"
+      : "NO CARGADA";
+
     const mot = claroItem ? String(claroItem.motivo_excel || "").trim().toUpperCase() : "";
     const coment = claroItem ? String(claroItem.coment_excel || "").trim().toUpperCase() : "";
-    const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "") : "";
-    const razonSusp = etaItem ? String(etaItem.razon_suspension || "") : "";
     const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
 
     const corteCal = fechaCalendarioLocal(fechaCorte);
@@ -392,26 +441,43 @@
     const fechaCitaComentDt = fechaCalendarioLocal(extraerFechaEnTexto(coment));
     const fechaCitaDt = fechaCitaComentDt || fechaCitaExcelDt;
 
-    if (razonSusp) {
+    if (suspendidaEnEta) {
+      const detalleMotivo = razonSusp || mot || coment || "Revisar causa en ETA";
       return {
         tipoPrincipal: "SUSPENDIDA",
         alertaClave: "SUSPENDIDA",
-        diloTexto: `${estadoCargaLabel} · SUSPENDIDA`,
+        diloTexto: `SUSPENDIDA · ${detalleMotivo}`,
         fechaCitaDt,
         diasAtraso: 0,
-        esCritica: true
+        esCritica: true,
+        cerradaEnEta: false,
+        suspendidaEnEta: true
       };
     }
 
-    // Alerta prioritaria POMPX (máximo viernes)
-    if (/\bPOMPX\b/.test(texto)) {
+    if (cerradaEnEta) {
+      return {
+        tipoPrincipal: "CERRADA_ETA",
+        alertaClave: "LISTO",
+        diloTexto: `CERRADA EN ETA (${estadoEtaRaw})`,
+        fechaCitaDt,
+        diasAtraso: 0,
+        esCritica: false,
+        cerradaEnEta: true,
+        suspendidaEnEta: false
+      };
+    }
+
+    if (/\b(POMPX|PONPX)\b/.test(texto)) {
       return {
         tipoPrincipal: "POMPX",
         alertaClave: "POMPX",
         diloTexto: `ALERTA POMPX (MÁX. VIERNES) · ${estadoCargaLabel}`,
         fechaCitaDt,
         diasAtraso: 0,
-        esCritica: true
+        esCritica: true,
+        cerradaEnEta: false,
+        suspendidaEnEta: false
       };
     }
 
@@ -422,7 +488,9 @@
         diloTexto: `${estadoCargaLabel} · CORCO`,
         fechaCitaDt,
         diasAtraso: 0,
-        esCritica: true
+        esCritica: true,
+        cerradaEnEta: false,
+        suspendidaEnEta: false
       };
     }
 
@@ -433,7 +501,9 @@
         diloTexto: `${estadoCargaLabel} · LISTO`,
         fechaCitaDt,
         diasAtraso: 0,
-        esCritica: true
+        esCritica: true,
+        cerradaEnEta: false,
+        suspendidaEnEta: false
       };
     }
 
@@ -444,11 +514,12 @@
         diloTexto: `${estadoCargaLabel} · LGTNR`,
         fechaCitaDt,
         diasAtraso: 0,
-        esCritica: true
+        esCritica: true,
+        cerradaEnEta: false,
+        suspendidaEnEta: false
       };
     }
 
-    // Si trae cualquier motivo explícito en MOT (ej. AUTOR u otro nuevo del archivo de Claro)
     if (mot && !/^(CITA|RECITA|CIPRO)$/i.test(mot)) {
       return {
         tipoPrincipal: mot,
@@ -456,7 +527,9 @@
         diloTexto: `${estadoCargaLabel} · ${mot}`,
         fechaCitaDt,
         diasAtraso: 0,
-        esCritica: false
+        esCritica: false,
+        cerradaEnEta: false,
+        suspendidaEnEta: false
       };
     }
 
@@ -472,7 +545,9 @@
           diloTexto: `${estadoCargaLabel} · CITA ${fechaFmt}`,
           fechaCitaDt,
           diasAtraso: 0,
-          esCritica: !estaCargadaEta
+          esCritica: !estaCargadaEta,
+          cerradaEnEta: false,
+          suspendidaEnEta: false
         };
       }
       if (diffDias === 0) {
@@ -482,7 +557,9 @@
           diloTexto: `${estadoCargaLabel} · CITA HOY (${fechaFmt})`,
           fechaCitaDt,
           diasAtraso: 0,
-          esCritica: true
+          esCritica: true,
+          cerradaEnEta: false,
+          suspendidaEnEta: false
         };
       }
       if (diffDias === 1) {
@@ -492,7 +569,9 @@
           diloTexto: `${estadoCargaLabel} · 0+1 (${fechaFmt})`,
           fechaCitaDt,
           diasAtraso: 1,
-          esCritica: true
+          esCritica: true,
+          cerradaEnEta: false,
+          suspendidaEnEta: false
         };
       }
       return {
@@ -501,17 +580,21 @@
         diloTexto: `${estadoCargaLabel} · CITA VENCIDA 0+${diffDias} (${fechaFmt})`,
         fechaCitaDt,
         diasAtraso: diffDias,
-        esCritica: true
+        esCritica: true,
+        cerradaEnEta: false,
+        suspendidaEnEta: false
       };
     }
 
     return {
       tipoPrincipal: estaCargadaEta ? "EN_RUTA" : "BOLSA",
       alertaClave: estaCargadaEta ? "EN_RUTA_INICIADA" : "BOLSA",
-      diloTexto: estaCargadaEta ? "CARGADA EN ETA" : "NO CARGADA (BOLSA)",
+      diloTexto: estadoCargaLabel,
       fechaCitaDt,
       diasAtraso: 0,
-      esCritica: false
+      esCritica: false,
+      cerradaEnEta: false,
+      suspendidaEnEta: false
     };
   }
 
@@ -527,13 +610,20 @@
     const tieneTecnicoCdp = /^CDP\d+/i.test(cuadrilla);
     const posicionRuta = etaItem ? etaItem.posicion_ruta : null;
     const estadoEtaRaw = etaItem ? etaItem.estado_eta_raw : "No cargada en ETA";
-    const estadoRuta = etaItem ? "CARGADA EN ETA" : "BOLSA CLARO";
+    const def = definirTipoSolicitud(etaItem, claroItem, fechaCorte);
+
+    const estadoRuta = !etaItem
+      ? "BOLSA CLARO"
+      : def.cerradaEnEta
+      ? `CERRADA (${estadoEtaRaw})`
+      : def.suspendidaEnEta
+      ? `SUSPENDIDA (${estadoEtaRaw})`
+      : "CARGADA EN ETA";
 
     const mot = claroItem ? claroItem.motivo_excel : "";
     const coment = claroItem ? claroItem.coment_excel : "";
     const razonSusp = etaItem ? etaItem.razon_suspension : "";
 
-    const def = definirTipoSolicitud(etaItem, claroItem, fechaCorte);
     const fechaCitaDt = def.fechaCitaDt;
     const fechaProgStr = fechaCitaDt
       ? formatearFechaCorta(fechaCitaDt)
@@ -562,9 +652,9 @@
 
     const partesResumen = [];
     if (posicionRuta) partesResumen.push(`Ruta #${posicionRuta}`);
+    if (estadoEtaRaw && etaItem) partesResumen.push(`ETA: ${estadoEtaRaw}`);
+    if (razonSusp) partesResumen.push(`Motivo susp: ${razonSusp}`);
     if (mot || coment) partesResumen.push([mot, coment].filter(Boolean).join(" · "));
-    else if (estadoEtaRaw) partesResumen.push(estadoEtaRaw);
-    if (razonSusp) partesResumen.push(`Susp: ${razonSusp}`);
 
     return {
       es_valida: true,
@@ -578,6 +668,8 @@
       estado_ruta: estadoRuta,
       estado_operativo: def.tipoPrincipal,
       clasificacion_cita: def.tipoPrincipal,
+      cerrada_en_eta: def.cerradaEnEta,
+      suspendida_en_eta: def.suspendidaEnEta,
       razon_suspension: razonSusp,
       motivo_excel: mot,
       coment_excel: coment,
@@ -585,6 +677,14 @@
       dias_atraso: def.diasAtraso,
       dias_excel: claroItem ? claroItem.dias_excel : "",
       op_excel: claroItem ? claroItem.op : "",
+      ncli_excel: claroItem ? claroItem.ncli : "",
+      nd_excel: claroItem ? claroItem.nd : "",
+      producto_acc: claroItem ? claroItem.producto_acc : "",
+      depto_excel: claroItem ? claroItem.departamento : "",
+      distrito_excel: claroItem ? claroItem.distrito : "",
+      barrio_excel: claroItem ? claroItem.barrio : "",
+      calle_excel: claroItem ? claroItem.calle : "",
+      num_casa_excel: claroItem ? claroItem.num_casa : "",
       cliente,
       ubicacion,
       fecha_contrato: claroItem && claroItem.dias_excel !== "" ? `${claroItem.dias_excel}d` : null,
@@ -619,53 +719,68 @@
 
     for (const ord of ordenesVigentes) {
       const fecCitaISO = formatearFechaISO(ord.fecha_prog_dt);
-      const tieneTecnico = /^CDP\d+/i.test(ord.cuadrilla_cdp)
-        ? `SI (${ord.cuadrilla_cdp})`
-        : `NO (${ord.cuadrilla_cdp})`;
+      const gestionLabel = ord.cerrada_en_eta
+        ? "CERRADA"
+        : ord.suspendida_en_eta
+        ? "SUSPENDIDA"
+        : ord.posicion_ruta !== null
+        ? esEstadoIniciadoEta(ord.estado_eta_raw)
+          ? "INICIADA"
+          : "CARGADA"
+        : "PENDIENTE";
 
       const comentarioCompuesto = [
         ord.posicion_ruta ? `POS: ${ord.posicion_ruta}` : "",
-        ord.motivo_excel ? `MOT: ${ord.motivo_excel}` : "",
-        ord.coment_excel ? `COMENT: ${ord.coment_excel}` : "",
-        ord.razon_suspension ? `SUSP: ${ord.razon_suspension}` : ""
+        ord.razon_suspension ? `SUSP: ${ord.razon_suspension}` : "",
+        ord.coment_excel || ""
       ]
         .filter(Boolean)
         .join(" | ");
 
       filas.push({
         N_SOL: ord.numero_solicitud,
-        TIENE_TECNICO: tieneTecnico,
-        TEC_ASIGNADO: ord.cuadrilla_cdp,
-        ESTADO_RUTA_ETA: ord.posicion_ruta ? `POS #${ord.posicion_ruta}` : ord.estado_ruta,
-        ESTADO_ETA_RAW: ord.estado_eta_raw,
-        ALERTA_OPERATIVA: ord.dilo_label,
-        ESTADO_CRUCE: ord.estado_operativo,
-        DILO_AUTO: ord.dilo_label,
-        OP: ord.op_excel || "",
+        GESTION: gestionLabel,
+        DILO: ord.dilo_label,
+        TEC: ord.cuadrilla_cdp,
+        ESTADO_ETA: ord.estado_eta_raw,
+        NCLI: ord.ncli_excel || "",
+        CLIENTE: ord.cliente || "",
+        ND: ord.nd_excel || "",
+        ACC: ord.producto_acc || "",
+        O: ord.op_excel || "",
         DIAS: ord.dias_excel !== "" ? ord.dias_excel : "",
         FEC_CITA: fecCitaISO || ord.fecha_programacion || "",
-        CLIENTE: ord.cliente || "",
-        MOTIVO_BOLSA: ord.motivo_excel || "",
-        COMENTARIO_MEMO: comentarioCompuesto
+        MOT: ord.motivo_excel || "",
+        COMENT: comentarioCompuesto,
+        DEP: ord.depto_excel || "",
+        CIUDAD: ord.distrito_excel || "",
+        BARRIO: ord.barrio_excel || "",
+        CALLE: ord.calle_excel || "",
+        NO: ord.num_casa_excel || ""
       });
     }
 
     for (const baj of bajasCorte) {
       filas.push({
         N_SOL: baj.numero_solicitud,
-        TIENE_TECNICO: baj.tiene_tecnico_cdp ? `SI (${baj.cuadrilla_cdp})` : `NO (${baj.cuadrilla_cdp})`,
-        TEC_ASIGNADO: baj.cuadrilla_cdp,
-        ESTADO_RUTA_ETA: "FUERA DEL CORTE",
-        ESTADO_ETA_RAW: "Bajada de corte",
-        ALERTA_OPERATIVA: "QUITADA EN NUEVO CORTE",
-        ESTADO_CRUCE: "BAJA",
-        DILO_AUTO: "REVISAR BAJA",
-        OP: baj.op_excel || "",
+        GESTION: "BAJA CORTE",
+        DILO: "QUITADA EN NUEVO CORTE",
+        TEC: baj.cuadrilla_cdp,
+        ESTADO_ETA: "Fuera del corte",
+        NCLI: baj.ncli_excel || "",
+        CLIENTE: baj.cliente || "",
+        ND: baj.nd_excel || "",
+        ACC: baj.producto_acc || "",
+        O: baj.op_excel || "",
         DIAS: baj.dias_excel !== "" ? baj.dias_excel : "",
         FEC_CITA: formatearFechaISO(baj.fecha_prog_dt) || "",
-        CLIENTE: baj.cliente,
-        MOTIVO_BOLSA: baj.motivo_excel || "",
-        COMENTARIO_MEMO: baj.motivo_baja
+        MOT: baj.motivo_excel || "",
+        COMENT: baj.motivo_baja || "",
+        DEP: baj.depto_excel || "",
+        CIUDAD: baj.distrito_excel || "",
+        BARRIO: baj.barrio_excel || "",
+        CALLE: baj.calle_excel || "",
+        NO: baj.num_casa_excel || ""
       });
     }
 
@@ -907,22 +1022,32 @@
           const hFin = horaADecimal(ord.fin_hora) ?? Math.min(horaFinDia, hIni + 1.4);
           cursorHora = Math.min(horaFinDia - 1.2, hFin + 0.25);
 
-          const hechaPorEstado =
+          const estaCerrada =
+            Boolean(ord.cerrada_en_eta) ||
             ord.alertas.includes("LISTO") ||
-            /complet|finaliz|cerrad|ejecut/i.test(String(ord.estado_eta_raw || ""));
-          const hechaPorHora = hFin <= horaRefDec;
-          const estaHecha = hechaPorEstado || hechaPorHora;
+            esEstadoCerradoEta(ord.estado_eta_raw);
 
-          return { ord, hIni, hFin, estaHecha };
+          return { ord, hIni, hFin, estaCerrada };
         });
 
-        const atendidas = bloquesCalculados.filter((b) => b.estaHecha).length;
-        const pctAvance = total > 0 ? Math.round((atendidas / total) * 100) : 0;
+        const cerradasCount = bloquesCalculados.filter((b) => b.estaCerrada).length;
+        const pctAvance = total > 0 ? Math.round((cerradasCount / total) * 100) : 0;
 
-        const siguienteOrden =
-          bloquesCalculados.find((b) => !b.estaHecha) ||
-          bloquesCalculados[bloquesCalculados.length - 1];
-        const ordenActualRef = siguienteOrden ? siguienteOrden.ord : null;
+        // Siguiente orden pendiente hacia adelante
+        const siguientePendiente = bloquesCalculados.find((b) => !b.estaCerrada);
+        const ultimaCerrada = [...bloquesCalculados].reverse().find((b) => b.estaCerrada);
+
+        let horaUnidad = horaRefDec;
+        if (siguientePendiente) {
+          horaUnidad = Math.max(horaRefDec, siguientePendiente.hIni);
+        } else if (ultimaCerrada) {
+          horaUnidad = Math.min(horaFinDia - 0.2, ultimaCerrada.hFin + 0.3);
+        }
+
+        const pctUnidad = Math.max(
+          3,
+          Math.min(96, ((horaUnidad - horaInicioDia) / rangoHoras) * 100)
+        );
 
         const tieneAlertaCritica = ordenados.some(
           (x) =>
@@ -933,16 +1058,8 @@
             x.alertas.includes("SUSPENDIDA")
         );
 
-        const horaPosicionUnidad = siguienteOrden
-          ? Math.max(horaInicioDia + 0.4, Math.min(horaFinDia - 0.3, siguienteOrden.hIni))
-          : horaRefDec;
-        const pctUnidad = Math.max(
-          2,
-          Math.min(97, ((horaPosicionUnidad - horaInicioDia) / rangoHoras) * 100)
-        );
-
         const bloquesOrdenes = bloquesCalculados
-          .map(({ ord, hIni, hFin, estaHecha }) => {
+          .map(({ ord, hIni, hFin, estaCerrada }) => {
             const leftPct = Math.max(
               0,
               Math.min(94, ((hIni - horaInicioDia) / rangoHoras) * 100)
@@ -953,27 +1070,29 @@
             );
 
             let colorClase = "bg-sky-600 text-white border-sky-800";
-            if (
+            if (ord.suspendida_en_eta || ord.alertas.includes("SUSPENDIDA")) {
+              colorClase = "bg-rose-700 text-white border-rose-950";
+            } else if (
               ord.alertas.includes("CITA_VENCIDA") ||
               ord.alertas.includes("0+2") ||
               ord.alertas.includes("CORCO") ||
-              ord.alertas.includes("POMPX") ||
-              ord.alertas.includes("SUSPENDIDA")
+              ord.alertas.includes("POMPX")
             ) {
               colorClase = "bg-red-600 text-white border-red-800";
-            } else if (estaHecha || ord.alertas.includes("LISTO")) {
+            } else if (estaCerrada) {
               colorClase = "bg-emerald-600 text-white border-emerald-800";
             } else if (ord.posicion_ruta !== null) {
               colorClase = "bg-indigo-600 text-white border-indigo-800";
             }
 
             const etiquetaPos = ord.posicion_ruta
-              ? `#${ord.posicion_ruta} · ${ord.numero_solicitud}`
-              : ord.numero_solicitud;
-            const estadoPaso = estaHecha ? "HECHA" : "PENDIENTE";
+              ? `${estaCerrada ? "✓ " : ""}#${ord.posicion_ruta} · ${ord.numero_solicitud}`
+              : `${estaCerrada ? "✓ " : ""}${ord.numero_solicitud}`;
 
             return `
-              <div title="${escaparHtml(etiquetaPos)} (${estadoPaso}) · ${escaparHtml(ord.dilo_label)}"
+              <div title="${escaparHtml(etiquetaPos)} (${escaparHtml(
+              ord.estado_eta_raw
+            )}) · ${escaparHtml(ord.dilo_label)}"
                 style="left:${leftPct}%; width:${widthPct}%;"
                 class="absolute top-1.5 bottom-1.5 px-1.5 rounded border text-[10px] font-bold truncate flex items-center ${colorClase}">
                 ${escaparHtml(etiquetaPos)}
@@ -986,16 +1105,16 @@
           ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-extrabold">TALLER</span>`
           : "";
 
-        const marcaTramoActual = ordenActualRef
-          ? ordenActualRef.posicion_ruta
-            ? `Pos #${ordenActualRef.posicion_ruta}`
-            : ordenActualRef.numero_solicitud
-          : "Fin";
+        const destinoActual = siguientePendiente
+          ? siguientePendiente.ord.posicion_ruta
+            ? `Va a #${siguientePendiente.ord.posicion_ruta}`
+            : `Va a ${siguientePendiente.ord.numero_solicitud}`
+          : "Ruta cerrada";
 
         const indicadorDerecha = tieneAlertaCritica
-          ? `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold whitespace-nowrap">⚠ ALERTA</span>`
-          : `<span class="text-[10px] font-bold text-slate-600">${atendidas}/${total} · ${escaparHtml(
-              marcaTramoActual
+          ? `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold whitespace-nowrap">⚠ ${cerradasCount}/${total}</span>`
+          : `<span class="text-[10px] font-bold text-slate-600">${cerradasCount}/${total} · ${escaparHtml(
+              destinoActual
             )}</span>`;
 
         return `
@@ -1009,7 +1128,7 @@
               <div class="flex items-center justify-between gap-1 mt-1">
                 <div class="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
                   <div class="h-full ${
-                    tieneAlertaCritica ? "bg-red-600" : "bg-indigo-600"
+                    tieneAlertaCritica ? "bg-red-600" : "bg-emerald-600"
                   }" style="width:${pctAvance}%"></div>
                 </div>
                 ${indicadorDerecha}
@@ -1018,13 +1137,18 @@
             <div class="col-span-8 sm:col-span-9 relative h-8 bg-white border border-slate-200 rounded-md overflow-hidden">
               ${bloquesOrdenes}
               <div title="Hora de referencia" style="left:${pctHoraActual}%;" class="absolute top-0 bottom-0 w-0.5 bg-rose-600/70 z-10 pointer-events-none"></div>
-              <div title="Unidad ${escaparHtml(cdp)} · Hechas ${atendidas}/${total} · ${escaparHtml(
-          marcaTramoActual
+              <div title="Unidad ${escaparHtml(cdp)} · Cerradas ${cerradasCount}/${total} · ${escaparHtml(
+          destinoActual
         )}"
                 style="left:${pctUnidad}%;"
                 class="carrito-unidad ${tieneAlertaCritica ? "carrito-alerta" : ""}">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
-                  <path d="M7 4h10v2H7V4zm1 2v2h1.5V6H8zm6.5 0v2H16V6h-1.5zM5 9h14l1.5 4.5V18h-2a2 2 0 11-4 0h-5a2 2 0 11-4 0H3v-4.5L5 9zm2 2l-.8 2.5h11.6L17 11H7z"/>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 20" fill="currentColor" class="w-5 h-3.5">
+                  <rect x="2" y="2" width="17" height="1.8" rx="0.6" />
+                  <rect x="4" y="3.8" width="1.5" height="2.2" />
+                  <rect x="14" y="3.8" width="1.5" height="2.2" />
+                  <path d="M2 6h14l3 3.5h5.5c.8 0 1.5.7 1.5 1.5v3.5h-2.2a2.5 2.5 0 01-4.6 0H9.8a2.5 2.5 0 01-4.6 0H2V6zm14.5 1.8v2.2h3.4l-1.9-2.2h-1.5z" />
+                  <circle cx="7.5" cy="15.2" r="1.8" />
+                  <circle cx="21.5" cy="15.2" r="1.8" />
                 </svg>
               </div>
             </div>
@@ -1040,6 +1164,16 @@
     if (orden.estado_ruta === "FUERA DEL CORTE") {
       return `<span class="badge-alerta bg-slate-700 text-white">FUERA DEL CORTE</span>`;
     }
+    if (orden.cerrada_en_eta) {
+      return `<span class="badge-alerta bg-emerald-600 text-white">✓ CERRADA${
+        orden.posicion_ruta ? ` · #${escaparHtml(orden.posicion_ruta)}` : ""
+      }</span>`;
+    }
+    if (orden.suspendida_en_eta) {
+      return `<span class="badge-alerta bg-rose-700 text-white">SUSPENDIDA${
+        orden.posicion_ruta ? ` · #${escaparHtml(orden.posicion_ruta)}` : ""
+      }</span>`;
+    }
     if (orden.posicion_ruta !== null) {
       return `<span class="badge-alerta bg-indigo-600 text-white">POS #${escaparHtml(
         orden.posicion_ruta
@@ -1052,6 +1186,7 @@
 
   function renderizarBadges(orden) {
     const estilos = {
+      CERRADA_ETA: "bg-emerald-100 text-emerald-950 border border-emerald-400 font-bold",
       CITA_PROGRAMADA: "bg-sky-100 text-sky-900 border border-sky-300",
       CITA_HOY: "bg-amber-100 text-amber-950 border border-amber-300",
       CITA_0_1: "bg-amber-100 text-amber-950 border border-amber-300",
@@ -1062,7 +1197,7 @@
       LISTO: "bg-emerald-100 text-emerald-900 border border-emerald-300",
       POMPX: "bg-red-100 text-red-950 border border-red-400 font-extrabold",
       LGTNR: "bg-fuchsia-100 text-fuchsia-900 border border-fuchsia-300",
-      SUSPENDIDA: "bg-rose-100 text-rose-900 border border-rose-300",
+      SUSPENDIDA: "bg-rose-100 text-rose-950 border border-rose-400 font-bold",
       BAJADA_CORTE: "bg-rose-100 text-rose-900 border border-rose-300"
     };
 
@@ -1110,7 +1245,10 @@
         const esBaja = o.estado_ruta === "FUERA DEL CORTE";
         const fondoFila = esBaja
           ? "bg-slate-100/90 hover:bg-slate-200/70"
-          : o.estado_operativo === "CITA_VENCIDA" ||
+          : o.cerrada_en_eta
+          ? "bg-emerald-50/40 hover:bg-emerald-50"
+          : o.suspendida_en_eta ||
+            o.estado_operativo === "CITA_VENCIDA" ||
             o.estado_operativo === "0+2" ||
             o.estado_operativo === "POMPX"
           ? "bg-red-50/50 hover:bg-red-50"
@@ -1130,7 +1268,7 @@
               o.orden_trabajo
             )}</td>
             <td class="py-2.5 px-3 whitespace-nowrap">${renderizarEstadoRuta(o)}</td>
-            <td class="py-2.5 px-3 min-w-[190px]">${renderizarBadges(o)}</td>
+            <td class="py-2.5 px-3 min-w-[200px]">${renderizarBadges(o)}</td>
             <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
               ${escaparHtml(o.cuadrilla_cdp)}
               ${marcaTec}
@@ -1326,24 +1464,29 @@
 
     const columnas = [
       "N_SOL",
-      "TIENE_TECNICO",
-      "TEC_ASIGNADO",
-      "ESTADO_RUTA_ETA",
-      "ESTADO_ETA_RAW",
-      "ALERTA_OPERATIVA",
-      "ESTADO_CRUCE",
-      "DILO_AUTO",
-      "OP",
+      "GESTION",
+      "DILO",
+      "TEC",
+      "ESTADO_ETA",
+      "NCLI",
+      "CLIENTE",
+      "ND",
+      "ACC",
+      "O",
       "DIAS",
       "FEC_CITA",
-      "CLIENTE",
-      "MOTIVO_BOLSA",
-      "COMENTARIO_MEMO"
+      "MOT",
+      "COMENT",
+      "DEP",
+      "CIUDAD",
+      "BARRIO",
+      "CALLE",
+      "NO"
     ];
 
     const ws = {};
     ws["A1"] = {
-      v: "CONSTRUDEPORT — MATRIZ DE SEGUIMIENTO OPERATIVO (ETA + BOLSA CLARO)",
+      v: "CONSTRUDEPORT — CUADRO DE SEGUIMIENTO OPERATIVO (ETA + BOLSA CLARO)",
       t: "s",
       s: { font: { name: "Calibri", sz: 13, bold: true, color: { rgb: "0F172A" } } }
     };
@@ -1370,41 +1513,44 @@
 
     matrizSeguimientoRows.forEach((rowObj, rIdx) => {
       const excelRow = filaHeader + rIdx;
-      const rutaVal = String(rowObj.ESTADO_RUTA_ETA || "");
-      const alertaVal = String(rowObj.ALERTA_OPERATIVA || "");
+      const gestionVal = String(rowObj.GESTION || "");
+      const diloVal = String(rowObj.DILO || "");
 
-      let rutaFill = null;
-      let rutaText = "334155";
-      if (rutaVal.startsWith("POS #")) {
-        rutaFill = "DBEAFE";
-        rutaText = "1E40AF";
-      } else if (rutaVal === "FUERA DEL CORTE") {
-        rutaFill = "E2E8F0";
-        rutaText = "1E293B";
+      let gestionFill = null;
+      let gestionText = "334155";
+      if (gestionVal === "CERRADA") {
+        gestionFill = "DCFCE7";
+        gestionText = "166534";
+      } else if (gestionVal === "SUSPENDIDA") {
+        gestionFill = "FEE2E2";
+        gestionText = "991B1B";
+      } else if (gestionVal === "INICIADA" || gestionVal === "CARGADA") {
+        gestionFill = "FEF08A";
+        gestionText = "0F172A";
       }
 
-      let alertaFill = "DCFCE7";
-      let alertaText = "166534";
-      if (alertaVal.includes("CITA HOY") || alertaVal.includes("CITA ")) {
-        alertaFill = "E0F2FE";
-        alertaText = "075985";
+      let diloFill = "DCFCE7";
+      let diloText = "166534";
+      if (diloVal.includes("CITA HOY") || diloVal.includes("CITA ")) {
+        diloFill = "FEF08A";
+        diloText = "0F172A";
       }
       if (
-        alertaVal.includes("SUSPENDIDA") ||
-        alertaVal.includes("VENCIDA") ||
-        alertaVal.includes("0+2") ||
-        alertaVal.includes("CORCO") ||
-        alertaVal.includes("POMPX") ||
-        alertaVal.includes("QUITADA")
+        diloVal.includes("SUSPENDIDA") ||
+        diloVal.includes("VENCIDA") ||
+        diloVal.includes("0+2") ||
+        diloVal.includes("CORCO") ||
+        diloVal.includes("POMPX") ||
+        diloVal.includes("QUITADA")
       ) {
-        alertaFill = "FEE2E2";
-        alertaText = "991B1B";
-      } else if (alertaVal.includes("0+1")) {
-        alertaFill = "FEF3C7";
-        alertaText = "92400E";
-      } else if (alertaVal.includes("LISTO")) {
-        alertaFill = "DCFCE7";
-        alertaText = "166534";
+        diloFill = "FEE2E2";
+        diloText = "991B1B";
+      } else if (diloVal.includes("0+1")) {
+        diloFill = "FEF3C7";
+        diloText = "92400E";
+      } else if (diloVal.includes("CERRADA") || diloVal.includes("LISTO")) {
+        diloFill = "DCFCE7";
+        diloText = "166534";
       }
 
       columnas.forEach((col, cIdx) => {
@@ -1412,17 +1558,10 @@
         const val = rowObj[col] ?? "";
         let st = estiloCelda(null, false, "0F172A", col === "DIAS" ? "right" : "left");
 
-        if (col === "N_SOL") st = estiloCelda(null, true, "0F172A", "center");
-        else if (col === "TIENE_TECNICO")
-          st = estiloCelda(
-            null,
-            true,
-            String(val).startsWith("SI") ? "166534" : "64748B",
-            "center"
-          );
-        else if (col === "TEC_ASIGNADO") st = estiloCelda(null, true, "0F172A", "center");
-        else if (col === "ESTADO_RUTA_ETA") st = estiloCelda(rutaFill, true, rutaText, "center");
-        else if (col === "ALERTA_OPERATIVA") st = estiloCelda(alertaFill, true, alertaText, "left");
+        if (col === "N_SOL") st = estiloCelda(gestionFill, true, "0F172A", "center");
+        else if (col === "GESTION") st = estiloCelda(gestionFill, true, gestionText, "center");
+        else if (col === "DILO") st = estiloCelda(diloFill, true, diloText, "left");
+        else if (col === "TEC") st = estiloCelda(null, true, "0F172A", "center");
 
         ws[ref] = {
           v: val,
