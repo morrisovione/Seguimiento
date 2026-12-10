@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v28";
+  const STORAGE_KEY = "torre_control_seguimiento_v29";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -280,8 +280,8 @@
       : new Date(dUtc.getUTCFullYear(), dUtc.getUTCMonth(), dUtc.getUTCDate());
   }
 
-  // Lee YYYY-MM-DD (input date) o DD/MM/YYYY (Excel Claro / ETA) sin invertir día y mes
-  function parsearFechaFlexible(valor) {
+  // Interpreta YYYY-MM-DD (input date) y DD/MM/YYYY o M/D/YYYY según corresponda
+  function parsearFechaFlexible(valor, permitirMdY = false) {
     if (valor === null || valor === undefined || valor === "") return null;
     if (valor instanceof Date && !isNaN(valor.getTime())) {
       return fechaCalendarioLocal(valor);
@@ -306,18 +306,24 @@
       let anio = parseInt(m[3], 10);
       if (anio < 100) anio += 2000;
 
-      // Si el segundo número > 12, viene en formato MM/DD/YYYY
       if (p2 > 12 && p1 <= 12) {
         return fechaCalendarioLocal(new Date(anio, p1 - 1, p2));
       }
-      // Estándar Claro / El Salvador: DD/MM/YYYY
+      if (p1 > 12 && p2 <= 12) {
+        return fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
+      }
+
+      if (permitirMdY && p1 <= 12 && p2 <= 12) {
+        return fechaCalendarioLocal(new Date(anio, p1 - 1, p2));
+      }
+
       return fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
     }
     return null;
   }
 
   function obtenerFechaCorte() {
-    const parsed = fechaCorteInput ? parsearFechaFlexible(fechaCorteInput.value) : null;
+    const parsed = fechaCorteInput ? parsearFechaFlexible(fechaCorteInput.value, false) : null;
     return fechaCalendarioLocal(parsed || new Date());
   }
 
@@ -325,7 +331,7 @@
     if (!texto) return null;
     const matches = String(texto).match(/\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\b/g) || [];
     for (const raw of matches) {
-      const dt = parsearFechaFlexible(raw);
+      const dt = parsearFechaFlexible(raw, false);
       if (dt) return dt;
     }
     return null;
@@ -366,8 +372,8 @@
     return /\b(MSV|PUESTA\s*EN\s*SERVICIO|EN\s*SERVICIO)\b/i.test(String(texto || ""));
   }
 
-  // Conserva intactas fechas tipo 12/12/2026 sin romperlas por el carácter '/'
-  function extraerDetallePosteriorAlMotivo(coment, mot) {
+  // Conserva fechas completas (ej. 10/11/2026) y extrae el detalle posterior sin duplicarla
+  function extraerDetallePosteriorAlMotivo(coment, mot, fechaCitaTexto = "") {
     let txt = String(coment || "").trim();
     if (!txt) return "";
 
@@ -375,18 +381,19 @@
       txt = txt.replace(new RegExp(`^\\b${mot}\\b[:\\-\\s]*`, "i"), "").trim();
     }
 
-    // Si inicia con fecha completa DD/MM/YYYY /COD TEXTO, separamos respetando la fecha completa
     const mFechaYResto = txt.match(
       /^(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\s*(?:\/\s*([A-Z0-9]{1,5})\s*)?(.*)$/i
     );
     if (mFechaYResto) {
-      const fechaIntacta = mFechaYResto[1];
+      const fechaRaw = mFechaYResto[1];
+      const dtParseada = parsearFechaFlexible(fechaRaw, false);
+      const fechaNorm = dtParseada ? formatearFechaCorta(dtParseada) : fechaRaw;
+      const incluirFecha = !fechaCitaTexto || fechaNorm !== fechaCitaTexto;
       const subCod = (mFechaYResto[2] || "").trim();
       const resto = (mFechaYResto[3] || "").replace(/^[\s\/\-:]+/, "").trim();
-      return [fechaIntacta, subCod, resto].filter(Boolean).join(" · ");
+      return [incluirFecha ? fechaNorm : "", subCod, resto].filter(Boolean).join(" · ");
     }
 
-    // Si empieza con /COD TEXTO (ej. "/H MBP SOL. ALFREDO")
     const mSlashCod = txt.match(/^\/\s*([A-Z0-9]{1,5})\s+(.*)$/i);
     if (mSlashCod) {
       return `${mSlashCod[1].trim()} · ${mSlashCod[2].trim()}`;
@@ -439,7 +446,7 @@
       const estadoEtaRaw =
         obtenerValorColumna(f, ["Estado", "Estado Actividad", "Status"]) || "En Carga ETA";
       const fechaEtaRaw = obtenerValorColumna(f, ["Fecha", "Fecha Ruta", "Date"]);
-      const fechaEtaDt = parsearFechaFlexible(fechaEtaRaw);
+      const fechaEtaDt = parsearFechaFlexible(fechaEtaRaw, true);
       const cliente = obtenerValorColumna(f, ["Cliente", "Nombre", "CLIENTE"]) || "SIN NOMBRE";
       const direccion = obtenerValorColumna(f, ["Dirección", "Direccion", "DISTRI", "DEP"]);
       const inicioHora = obtenerValorColumna(f, ["Inicio", "Hora Inicio"]);
@@ -510,11 +517,10 @@
 
       const fecCitaRaw = obtenerValorColumna(r, ["FEC_CITA"]);
       const fecRegRaw = obtenerValorColumna(r, ["FEC_REG"]);
-      const fecCitaColDt = parsearFechaFlexible(fecCitaRaw);
+      const fecCitaColDt = parsearFechaFlexible(fecCitaRaw, false);
       const fechaEnComentDt = extraerFechaEnTexto(coment);
-      const fecRegDt = parsearFechaFlexible(fecRegRaw);
+      const fecRegDt = parsearFechaFlexible(fecRegRaw, false);
 
-      // Si MOT es CITA o CIPRO y la fecha viene en COMENT (ej. 09/12/2026 /F ROP), priorizamos esa fecha
       const fecCitaDt = fechaCalendarioLocal(fechaEnComentDt || fecCitaColDt);
       const fecCitaISO = formatearFechaISO(fecCitaDt);
       const fecCitaTexto = fecCitaDt ? formatearFechaCorta(fecCitaDt) : fecCitaRaw;
@@ -534,7 +540,7 @@
       const calle = obtenerValorColumna(r, ["CALLE"]);
       const numCasa = obtenerValorColumna(r, ["NO", "NUM"]);
       const producto = obtenerValorColumna(r, ["PRODUCTO"]);
-      const detallePostMot = extraerDetallePosteriorAlMotivo(coment, mot);
+      const detallePostMot = extraerDetallePosteriorAlMotivo(coment, mot, fecCitaTexto);
 
       if (!mapaExcelPorSol.has(solKey)) {
         mapaExcelPorSol.set(solKey, {
