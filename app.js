@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v29";
+  const STORAGE_KEY = "torre_control_seguimiento_v30";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -280,7 +280,6 @@
       : new Date(dUtc.getUTCFullYear(), dUtc.getUTCMonth(), dUtc.getUTCDate());
   }
 
-  // Interpreta YYYY-MM-DD (input date) y DD/MM/YYYY o M/D/YYYY según corresponda
   function parsearFechaFlexible(valor, permitirMdY = false) {
     if (valor === null || valor === undefined || valor === "") return null;
     if (valor instanceof Date && !isNaN(valor.getTime())) {
@@ -312,11 +311,9 @@
       if (p1 > 12 && p2 <= 12) {
         return fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
       }
-
       if (permitirMdY && p1 <= 12 && p2 <= 12) {
         return fechaCalendarioLocal(new Date(anio, p1 - 1, p2));
       }
-
       return fechaCalendarioLocal(new Date(anio, p2 - 1, p1));
     }
     return null;
@@ -372,7 +369,6 @@
     return /\b(MSV|PUESTA\s*EN\s*SERVICIO|EN\s*SERVICIO)\b/i.test(String(texto || ""));
   }
 
-  // Conserva fechas completas (ej. 10/11/2026) y extrae el detalle posterior sin duplicarla
   function extraerDetallePosteriorAlMotivo(coment, mot, fechaCitaTexto = "") {
     let txt = String(coment || "").trim();
     if (!txt) return "";
@@ -591,6 +587,7 @@
     }
   }
 
+  // Si en Claro el motivo es CIPRO / CITA / RECITA y el comentario es cita, se trata como cita sin marcarla como vencida
   function definirTipoSolicitud(etaItem, claroItem, fechaCorte) {
     const estaCargadaEta = Boolean(etaItem);
     const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "").trim() : "";
@@ -616,7 +613,6 @@
     const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
     const esMsv = !cerradaEnEta && esMsvEnServicio(texto);
 
-    const corteCal = fechaCalendarioLocal(fechaCorte);
     const fechaCitaDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
 
     if (suspendidaEnEta) {
@@ -695,58 +691,23 @@
     }
 
     const esMotivoCita = /\b(CITA|RECITA|CIPRO)\b/.test(mot);
-    if (esMotivoCita && fechaCitaDt && corteCal) {
-      const diffDias = Math.round((corteCal.getTime() - fechaCitaDt.getTime()) / 86400000);
-      const fechaFmt = formatearFechaCorta(fechaCitaDt);
-      const tipoCitaTag = mot === "CIPRO" ? "CIPRO" : "CITA";
-      const extraDet = detallePost ? ` · ${detallePost}` : "";
+    if (esMotivoCita) {
+      const fechaFmt = fechaCitaDt
+        ? formatearFechaCorta(fechaCitaDt)
+        : claroItem && claroItem.fecha_cita_texto
+        ? claroItem.fecha_cita_texto
+        : "";
+      const partesCita = [estadoCargaLabel, mot];
+      if (fechaFmt) partesCita.push(fechaFmt);
+      if (detallePost) partesCita.push(detallePost);
 
-      if (diffDias < 0) {
-        return {
-          tipoPrincipal: "CITA_PROGRAMADA",
-          alertaClave: "CITA_PROGRAMADA",
-          diloTexto: `${estadoCargaLabel} · ${tipoCitaTag} ${fechaFmt}${extraDet}`,
-          fechaCitaDt,
-          diasAtraso: 0,
-          esCritica: false,
-          cerradaEnEta: false,
-          suspendidaEnEta: false,
-          esMsv
-        };
-      }
-      if (diffDias === 0) {
-        return {
-          tipoPrincipal: "CITA_HOY",
-          alertaClave: "CITA_HOY",
-          diloTexto: `${estadoCargaLabel} · ${tipoCitaTag} HOY (${fechaFmt})${extraDet}`,
-          fechaCitaDt,
-          diasAtraso: 0,
-          esCritica: true,
-          cerradaEnEta: false,
-          suspendidaEnEta: false,
-          esMsv
-        };
-      }
-      if (diffDias === 1) {
-        return {
-          tipoPrincipal: "CITA_0_1",
-          alertaClave: "0+1",
-          diloTexto: `${estadoCargaLabel} · 0+1 ${tipoCitaTag} (${fechaFmt})${extraDet}`,
-          fechaCitaDt,
-          diasAtraso: 1,
-          esCritica: true,
-          cerradaEnEta: false,
-          suspendidaEnEta: false,
-          esMsv
-        };
-      }
       return {
-        tipoPrincipal: "CITA_VENCIDA",
-        alertaClave: "0+2",
-        diloTexto: `${estadoCargaLabel} · ${tipoCitaTag} VENCIDA 0+${diffDias} (${fechaFmt})${extraDet}`,
+        tipoPrincipal: "CITA_PROGRAMADA",
+        alertaClave: "CITA_PROGRAMADA",
+        diloTexto: partesCita.join(" · "),
         fechaCitaDt,
-        diasAtraso: diffDias,
-        esCritica: true,
+        diasAtraso: 0,
+        esCritica: false,
         cerradaEnEta: false,
         suspendidaEnEta: false,
         esMsv
@@ -820,9 +781,6 @@
     if (etaItem && !def.cerradaEnEta) alertas.push("EN_RUTA_INICIADA");
     if (def.alertaClave && !alertas.includes(def.alertaClave)) {
       alertas.push(def.alertaClave);
-    }
-    if (def.alertaClave === "0+2") {
-      alertas.push("CITA_VENCIDA");
     }
 
     const cliente =
@@ -1287,9 +1245,7 @@
         const tieneAlertaCritica = ordenados.some(
           (x) =>
             !x.cerrada_en_eta &&
-            (x.alertas.includes("CITA_VENCIDA") ||
-              x.alertas.includes("0+2") ||
-              x.alertas.includes("CORCO") ||
+            (x.alertas.includes("CORCO") ||
               x.alertas.includes("POMPX") ||
               x.alertas.includes("SUSPENDIDA"))
         );
@@ -1311,8 +1267,6 @@
             } else if (ord.suspendida_en_eta || ord.alertas.includes("SUSPENDIDA")) {
               colorClase = "bg-rose-700 text-white border-rose-950";
             } else if (
-              ord.alertas.includes("CITA_VENCIDA") ||
-              ord.alertas.includes("0+2") ||
               ord.alertas.includes("CORCO") ||
               ord.alertas.includes("POMPX")
             ) {
@@ -1424,11 +1378,6 @@
     const estilos = {
       CERRADA_ETA: "bg-emerald-100 text-emerald-950 border border-emerald-400 font-bold",
       CITA_PROGRAMADA: "bg-sky-100 text-sky-900 border border-sky-300",
-      CITA_HOY: "bg-amber-100 text-amber-950 border border-amber-300",
-      CITA_0_1: "bg-amber-100 text-amber-950 border border-amber-300",
-      "0+1": "bg-amber-100 text-amber-950 border border-amber-300",
-      CITA_VENCIDA: "bg-red-100 text-red-900 border border-red-300",
-      "0+2": "bg-red-100 text-red-900 border border-red-300",
       CORCO: "bg-purple-100 text-purple-900 border border-purple-300",
       LISTO: "bg-emerald-100 text-emerald-900 border border-emerald-300",
       AUTOR: "bg-blue-100 text-blue-900 border border-blue-300",
@@ -1486,10 +1435,7 @@
           ? "bg-slate-100/90 hover:bg-slate-200/70"
           : o.cerrada_en_eta
           ? "bg-emerald-50/40 hover:bg-emerald-50"
-          : o.suspendida_en_eta ||
-            o.estado_operativo === "CITA_VENCIDA" ||
-            o.estado_operativo === "0+2" ||
-            o.estado_operativo === "POMPX"
+          : o.suspendida_en_eta || o.estado_operativo === "POMPX"
           ? "bg-red-50/50 hover:bg-red-50"
           : o.posicion_ruta !== null
           ? "bg-indigo-50/40 hover:bg-indigo-50/80"
@@ -1765,20 +1711,15 @@
       let diloText = "0F172A";
       if (
         diloVal.includes("SUSPENDIDA") ||
-        diloVal.includes("VENCIDA") ||
-        diloVal.includes("0+2") ||
         diloVal.includes("CORCO") ||
         diloVal.includes("POMPX") ||
         diloVal.includes("QUITADA")
       ) {
         diloFill = "FEE2E2";
         diloText = "991B1B";
-      } else if (diloVal.includes("0+1")) {
-        diloFill = "FEF3C7";
-        diloText = "92400E";
       } else if (diloVal.includes("CITA") || diloVal.includes("CIPRO")) {
-        diloFill = "FEF9C3";
-        diloText = "0F172A";
+        diloFill = "E0F2FE";
+        diloText = "0369A1";
       } else if (diloVal.includes("COMPLETADA") || diloVal.includes("CERRADA") || diloVal.includes("LISTO")) {
         diloFill = "DCFCE7";
         diloText = "166534";
