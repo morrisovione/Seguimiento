@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v33";
+  const STORAGE_KEY = "torre_control_seguimiento_v34";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -31,6 +31,8 @@
   let ordenesBajasCorte = [];
   let ordenesEvaluadas = [];
   let matrizSeguimientoRows = [];
+  let cierresSensiblesDetectados = [];
+  let avisoCierreSensibleOculto = false;
   let filtroActual = "TODAS";
   let horaSimuladaDecimal = null;
 
@@ -92,6 +94,19 @@
       const style = document.createElement("style");
       style.id = "torreMinimalLuxuryStyles";
       style.textContent = `
+        @keyframes pulsoCierreSensible {
+          0%, 100% {
+            box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35);
+            border-color: rgb(239, 68, 68);
+          }
+          50% {
+            box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);
+            border-color: rgb(185, 28, 28);
+          }
+        }
+        .alerta-cierre-intermitente {
+          animation: pulsoCierreSensible 1.4s ease-in-out infinite;
+        }
         .kpi-grid-luxury {
           display: grid !important;
           grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)) !important;
@@ -141,18 +156,30 @@
       const cont = tarjetas[0].parentElement;
       if (cont) {
         cont.classList.add("kpi-grid-luxury");
+
+        if (!document.getElementById("bannerCierreSensible")) {
+          const banner = document.createElement("div");
+          banner.id = "bannerCierreSensible";
+          banner.className =
+            "hidden mb-2.5 rounded-lg border-2 border-red-500 bg-red-50 px-3 py-2 text-red-950 alerta-cierre-intermitente";
+          cont.parentElement.insertBefore(banner, cont);
+        }
       }
 
       if (cont && !document.querySelector('[data-filtro="CERRADA_ETA"]')) {
         const btnComp = document.createElement("button");
         btnComp.type = "button";
+        btnComp.id = "btnKpiCompletadas";
         btnComp.className =
           "kpi-card text-left border border-emerald-300/90 bg-emerald-50/70 hover:bg-emerald-100/70";
         btnComp.setAttribute("data-filtro", "CERRADA_ETA");
         btnComp.innerHTML = `
-          <div class="font-bold uppercase text-emerald-900">COMPLETADAS</div>
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-bold uppercase text-emerald-900">COMPLETADAS</span>
+            <span id="badgeSensibleComp" class="hidden px-1.5 py-0.2 rounded bg-red-600 text-white text-[9px] font-extrabold">! 0</span>
+          </div>
           <div id="kpiCerradasEta" class="font-extrabold text-emerald-700">0</div>
-          <div class="text-emerald-800">Cerradas ETA</div>
+          <div id="subKpiCompletadas" class="text-emerald-800 truncate">Cerradas ETA</div>
         `;
         cont.appendChild(btnComp);
       }
@@ -386,13 +413,16 @@
     return /\b(iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|started|enroute)\b/i.test(limpio);
   }
 
-  // Corrección #4: el estado del CSV de ETA gobierna si está suspendida o pendiente
   function esEstadoSuspendidoEta(estadoRaw, razonSusp) {
     const estadoLimpio = String(estadoRaw || "").trim();
     if (/\b(suspendid[oa]|suspended|cancelad[oa]|no\s*completad[oa])\b/i.test(estadoLimpio)) {
       return true;
     }
-    if (/pendiente|iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|completad[oa]|cerrad[oa]/i.test(estadoLimpio)) {
+    if (
+      /pendiente|iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|completad[oa]|cerrad[oa]/i.test(
+        estadoLimpio
+      )
+    ) {
       return false;
     }
     return String(razonSusp || "").trim() !== "";
@@ -404,6 +434,50 @@
 
   function extraerDetallePosteriorAlMotivo(coment) {
     return String(coment || "").trim();
+  }
+
+  function detectarTiposSensiblesCierre(previaObj, actualObj) {
+    const motPrev = previaObj ? String(previaObj.motivo_excel || "").toUpperCase() : "";
+    const comentPrev = previaObj ? String(previaObj.coment_excel || "").toUpperCase() : "";
+    const alertasPrev = previaObj && Array.isArray(previaObj.alertas) ? previaObj.alertas : [];
+    const estadoPrev = previaObj ? String(previaObj.estado_operativo || "").toUpperCase() : "";
+
+    const motAct = actualObj ? String(actualObj.motivo_excel || "").toUpperCase() : "";
+    const comentAct = actualObj ? String(actualObj.coment_excel || "").toUpperCase() : "";
+    const alertasAct = actualObj && Array.isArray(actualObj.alertas) ? actualObj.alertas : [];
+    const estadoAct = actualObj ? String(actualObj.estado_operativo || "").toUpperCase() : "";
+
+    const combinado = `${motPrev} ${comentPrev} ${alertasPrev.join(" ")} ${estadoPrev} ${motAct} ${comentAct} ${alertasAct.join(" ")} ${estadoAct}`;
+    const tipos = [];
+
+    if (/0\s*\+\s*2|0\+2/.test(combinado)) tipos.push("0+2");
+    if (/CITA[_\s]*VENCIDA|VENCID[AO]/.test(combinado)) tipos.push("CITA VENCIDA");
+    if (/\b(CORCO|CORTO)\b/.test(combinado)) tipos.push("CORCO");
+    if (/\bLISTO\b/.test(combinado)) tipos.push("LISTO");
+
+    return tipos;
+  }
+
+  function registrarCierreSensible(previaObj, actualObj, tiposDetectados) {
+    if (!tiposDetectados.length) return;
+    const sol = actualObj.numero_solicitud;
+    const idxExistente = cierresSensiblesDetectados.findIndex((x) => x.numero_solicitud === sol);
+    const registro = {
+      numero_solicitud: sol,
+      orden_trabajo: actualObj.orden_trabajo,
+      cuadrilla_cdp: actualObj.cuadrilla_cdp,
+      tipos: tiposDetectados,
+      motivo_excel: actualObj.motivo_excel || (previaObj ? previaObj.motivo_excel : "") || "",
+      coment_excel: actualObj.coment_excel || (previaObj ? previaObj.coment_excel : "") || "",
+      detectado_en: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    };
+
+    if (idxExistente >= 0) {
+      cierresSensiblesDetectados[idxExistente] = registro;
+    } else {
+      cierresSensiblesDetectados.unshift(registro);
+    }
+    avisoCierreSensibleOculto = false;
   }
 
   function extraerOrdenesDesdeEta(filasEta) {
@@ -700,7 +774,6 @@
       };
     }
 
-    // Corrección #1: Claro manda para CITA / CIPRO / RECITA; no se marca como vencida
     const esMotivoCita = /\b(CITA|RECITA|CIPRO)\b/.test(mot);
     if (esMotivoCita) {
       const partesCita = [estadoCargaLabel, mot];
@@ -969,10 +1042,112 @@
         ordenesActivas,
         ordenesBajasCorte,
         matrizSeguimientoRows,
+        cierresSensiblesDetectados,
+        avisoCierreSensibleOculto,
         actualizadoEn: new Date().toISOString()
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (_) {}
+  }
+
+  function renderizarAlertaCierresSensibles() {
+    const banner = document.getElementById("bannerCierreSensible");
+    const badgeComp = document.getElementById("badgeSensibleComp");
+    const subComp = document.getElementById("subKpiCompletadas");
+
+    const activosSensibles = cierresSensiblesDetectados.filter((x) => !avisoCierreSensibleOculto);
+
+    if (badgeComp) {
+      if (cierresSensiblesDetectados.length > 0) {
+        badgeComp.textContent = `! ${cierresSensiblesDetectados.length}`;
+        badgeComp.classList.remove("hidden");
+        badgeComp.classList.add("alerta-cierre-intermitente");
+      } else {
+        badgeComp.classList.add("hidden");
+        badgeComp.classList.remove("alerta-cierre-intermitente");
+      }
+    }
+
+    if (subComp) {
+      if (cierresSensiblesDetectados.length > 0) {
+        const resTipos = Array.from(
+          new Set(cierresSensiblesDetectados.flatMap((x) => x.tipos))
+        ).join(", ");
+        subComp.textContent = `Sensibles: ${resTipos}`;
+      } else {
+        subComp.textContent = "Cerradas ETA";
+      }
+    }
+
+    if (!banner) return;
+    if (!activosSensibles.length) {
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+      return;
+    }
+
+    banner.classList.remove("hidden");
+    const chips = activosSensibles
+      .slice(0, 8)
+      .map((item) => {
+        const etqTipos = item.tipos.join(" + ");
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-600 text-white font-mono text-[11px] font-extrabold">#${escaparHtml(
+          item.numero_solicitud
+        )} <span class="font-sans text-[10px] bg-red-800/80 px-1 rounded">${escaparHtml(
+          etqTipos
+        )}</span> <span class="font-sans text-[10px] opacity-90">${escaparHtml(
+          item.cuadrilla_cdp
+        )}</span></span>`;
+      })
+      .join(" ");
+
+    const extraCount =
+      activosSensibles.length > 8
+        ? `<span class="text-[11px] font-bold text-red-800">+${activosSensibles.length - 8} más</span>`
+        : "";
+
+    banner.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded bg-red-700 text-white text-[10px] font-extrabold uppercase tracking-wide">ALERTA CIERRE SENSIBLE</span>
+          <span class="text-xs font-extrabold">Se completaron en ETA solicitudes sensibles (0+2 / Cita Vencida / CORCO / LISTO):</span>
+          ${chips}
+          ${extraCount}
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnVerCompletadasSensibles" class="px-2 py-1 rounded bg-red-900 text-white text-[11px] font-bold hover:bg-red-800 transition">
+            Ver en Completadas
+          </button>
+          <button type="button" id="btnDescartarAlertaSensible" class="px-2 py-1 rounded bg-white text-red-900 border border-red-300 text-[11px] font-bold hover:bg-red-100 transition">
+            Entendido
+          </button>
+        </div>
+      </div>
+    `;
+
+    const btnVer = document.getElementById("btnVerCompletadasSensibles");
+    if (btnVer) {
+      btnVer.addEventListener("click", () => {
+        filtroActual = "CERRADA_ETA";
+        guardarEstadoLocal();
+        document.querySelectorAll(".kpi-card").forEach((b) => {
+          b.classList.toggle("kpi-activa", b.getAttribute("data-filtro") === "CERRADA_ETA");
+        });
+        renderizarTabla();
+        if (tbodyOrdenes) {
+          tbodyOrdenes.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    }
+
+    const btnDesc = document.getElementById("btnDescartarAlertaSensible");
+    if (btnDesc) {
+      btnDesc.addEventListener("click", () => {
+        avisoCierreSensibleOculto = true;
+        guardarEstadoLocal();
+        renderizarAlertaCierresSensibles();
+      });
+    }
   }
 
   function ejecutarRefresh(sincronizarNube = false, origenRefresh = "manual") {
@@ -990,6 +1165,16 @@
       const ev = combinarOrdenEtaConClaro(etaItem, claroItem, fechaCorte, idx++);
 
       const previa = mapaPrevioPorSol.get(ev.numero_solicitud);
+      const tiposSensibles = detectarTiposSensiblesCierre(previa, ev);
+      const esCierreSensible =
+        ev.cerrada_en_eta &&
+        tiposSensibles.length > 0 &&
+        (!previa || !previa.cerrada_en_eta || origenRefresh === "csv_eta" || origenRefresh === "excel_bolsa");
+
+      if (esCierreSensible) {
+        registrarCierreSensible(previa, ev, tiposSensibles);
+      }
+
       const esNueva = mapaPrevioPorSol.size > 0 && !previa;
       const cambioPosicion =
         previa &&
@@ -1007,6 +1192,8 @@
 
       nuevasActivas.push({
         ...ev,
+        tipos_cierre_sensible: tiposSensibles,
+        cierre_sensible_flag: Boolean(ev.cerrada_en_eta && tiposSensibles.length > 0),
         es_nueva_en_refresh: Boolean(esNueva),
         cambio_posicion: Boolean(cambioPosicion),
         cambio_estado: Boolean(cambioEstado)
@@ -1029,6 +1216,8 @@
 
       nuevasActivas.push({
         ...ev,
+        tipos_cierre_sensible: [],
+        cierre_sensible_flag: false,
         es_nueva_en_refresh: Boolean(esNueva),
         cambio_posicion: false,
         cambio_estado: Boolean(cambioEstado)
@@ -1104,6 +1293,7 @@
     actualizarEtiquetasArchivosGuardados();
     actualizarSelectorCdp();
     actualizarKPIs();
+    renderizarAlertaCierresSensibles();
     renderizarSeguimientoRuta();
     renderizarTabla();
 
@@ -1119,7 +1309,6 @@
     };
   }
 
-  // Corrección #2: solo técnicos CDP en el selector de técnicos
   function actualizarSelectorCdp() {
     if (!filtroCdp) return;
     const previo = filtroCdp.value;
@@ -1189,7 +1378,6 @@
     }
   }
 
-  // Correcciones #2 y #3: solo carritos CDP, mostrando INICIADA y SUSPENDIDA en la secuencia
   function renderizarSeguimientoRuta() {
     const cont = document.getElementById("timelineTecnicos");
     if (!cont) return;
@@ -1244,10 +1432,14 @@
 
           const estaCerrada = Boolean(ord.cerrada_en_eta);
           const estaSuspendida = Boolean(
-            !estaCerrada && (ord.suspendida_en_eta || esEstadoSuspendidoEta(ord.estado_eta_raw, ord.razon_suspension))
+            !estaCerrada &&
+              (ord.suspendida_en_eta ||
+                esEstadoSuspendidoEta(ord.estado_eta_raw, ord.razon_suspension))
           );
           const estaIniciada = Boolean(
-            !estaCerrada && !estaSuspendida && (ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw))
+            !estaCerrada &&
+              !estaSuspendida &&
+              (ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw))
           );
           return { ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada };
         });
@@ -1259,7 +1451,9 @@
 
         const ordenIniciadaActiva = bloquesCalculados.find((b) => b.estaIniciada);
         const siguientePendiente =
-          ordenIniciadaActiva || bloquesCalculados.find((b) => !b.estaCerrada && !b.estaSuspendida) || bloquesCalculados.find((b) => !b.estaCerrada);
+          ordenIniciadaActiva ||
+          bloquesCalculados.find((b) => !b.estaCerrada && !b.estaSuspendida) ||
+          bloquesCalculados.find((b) => !b.estaCerrada);
         const ultimaCerrada = [...bloquesCalculados].reverse().find((b) => b.estaCerrada);
 
         let horaUnidad = horaRefDec;
@@ -1404,7 +1598,15 @@
       return `<span class="badge-alerta bg-slate-700 text-white">FUERA DEL CORTE</span>`;
     }
     if (orden.cerrada_en_eta) {
-      return `<span class="badge-alerta bg-emerald-600 text-white">✓ CERRADA${
+      const tagSensible =
+        Array.isArray(orden.tipos_cierre_sensible) && orden.tipos_cierre_sensible.length
+          ? ` · ${orden.tipos_cierre_sensible.join("+")}`
+          : "";
+      const claseCierre =
+        Array.isArray(orden.tipos_cierre_sensible) && orden.tipos_cierre_sensible.length
+          ? "bg-red-600 text-white alerta-cierre-intermitente font-extrabold"
+          : "bg-emerald-600 text-white";
+      return `<span class="badge-alerta ${claseCierre}">✓ CERRADA${tagSensible}${
         orden.posicion_ruta ? ` · #${escaparHtml(orden.posicion_ruta)}` : ""
       }</span>`;
     }
@@ -1429,6 +1631,16 @@
   }
 
   function renderizarBadges(orden) {
+    if (
+      orden.cerrada_en_eta &&
+      Array.isArray(orden.tipos_cierre_sensible) &&
+      orden.tipos_cierre_sensible.length > 0
+    ) {
+      return `<span class="badge-alerta bg-red-100 text-red-950 border-2 border-red-500 font-extrabold alerta-cierre-intermitente">⚡ CERRÓ EN ${escaparHtml(
+        orden.tipos_cierre_sensible.join(" / ")
+      )} · #${escaparHtml(orden.numero_solicitud)}</span>`;
+    }
+
     const estilos = {
       CERRADA_ETA: "bg-emerald-100 text-emerald-950 border border-emerald-400 font-bold",
       CITA_PROGRAMADA: "bg-sky-100 text-sky-900 border border-sky-300",
@@ -1474,6 +1686,10 @@
       return true;
     });
 
+    if (filtroActual === "CERRADA_ETA") {
+      filtradas.sort((a, b) => (b.cierre_sensible_flag ? 1 : 0) - (a.cierre_sensible_flag ? 1 : 0));
+    }
+
     if (badgeFiltroActual) {
       badgeFiltroActual.textContent = `${filtroActual.replace(/_/g, " ")} (${filtradas.length})`;
     }
@@ -1486,8 +1702,12 @@
     tbodyOrdenes.innerHTML = filtradas
       .map((o) => {
         const esBaja = o.estado_ruta === "FUERA DEL CORTE";
+        const esSensibleCerrada = Boolean(o.cerrada_en_eta && o.cierre_sensible_flag);
+
         const fondoFila = esBaja
           ? "bg-slate-100/90 hover:bg-slate-200/70"
+          : esSensibleCerrada
+          ? "bg-red-50/90 hover:bg-red-100/70"
           : o.cerrada_en_eta
           ? "bg-emerald-50/40 hover:bg-emerald-50"
           : o.suspendida_en_eta || o.estado_operativo === "POMPX"
@@ -2039,6 +2259,12 @@
       }
       if (previo.nombreArchivoCsv) nombreArchivoCsv = previo.nombreArchivoCsv;
       if (previo.nombreArchivoExcel) nombreArchivoExcel = previo.nombreArchivoExcel;
+      if (Array.isArray(previo.cierresSensiblesDetectados)) {
+        cierresSensiblesDetectados = previo.cierresSensiblesDetectados;
+      }
+      if (typeof previo.avisoCierreSensibleOculto === "boolean") {
+        avisoCierreSensibleOculto = previo.avisoCierreSensibleOculto;
+      }
 
       if (Array.isArray(previo.ordenesActivas) && previo.ordenesActivas.length) {
         ordenesActivas = previo.ordenesActivas.map((o) => ({
@@ -2053,6 +2279,7 @@
         actualizarEtiquetasArchivosGuardados();
         actualizarSelectorCdp();
         actualizarKPIs();
+        renderizarAlertaCierresSensibles();
         renderizarSeguimientoRuta();
         renderizarTabla();
         if (mensajeImportacion) {
