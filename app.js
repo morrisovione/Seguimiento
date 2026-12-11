@@ -9,8 +9,13 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v34";
-  const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
+  const STORAGE_PREFIX = "torre_control_seguimiento_v35";
+  const SESION_USUARIO_KEY = "torre_control_usuario_activo_v2";
+
+  const CREDENCIALES_USUARIOS = {
+    OviOne: "ezequiel",
+    "165H": "ultra7"
+  };
 
   let supabaseClient = null;
   if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
@@ -20,6 +25,14 @@
       supabaseClient = null;
     }
   }
+
+  let usuarioActual = (() => {
+    try {
+      return sessionStorage.getItem(SESION_USUARIO_KEY) || "OviOne";
+    } catch (_) {
+      return "OviOne";
+    }
+  })();
 
   let filasCsvEta = [];
   let filasExcelBolsa = [];
@@ -63,8 +76,105 @@
   const buscadorInput = document.getElementById("buscadorInput");
   const badgeFiltroActual = document.getElementById("badgeFiltroActual");
 
+  let perfilPendienteClave = "OviOne";
+
+  function claveStorageUsuario(usuario = usuarioActual) {
+    const limpio = String(usuario || "OviOne").replace(/[^a-zA-Z0-9_-]/g, "_");
+    return `${STORAGE_PREFIX}_${limpio}`;
+  }
+
   function esTecnicoCdpValido(codigo) {
     return /^CDP\d+/i.test(String(codigo || "").trim());
+  }
+
+  function ocultarCuadroActualPuesto() {
+    const candidatos = Array.from(
+      document.querySelectorAll("div, section, article, aside, span, p, label")
+    );
+    for (const el of candidatos) {
+      if (el === document.body || el === document.documentElement) continue;
+      const txt = (el.textContent || "").replace(/\s+/g, " ").trim().toUpperCase();
+      if (txt === "ACTUAL PUESTO" || txt === "PUESTO ACTUAL") {
+        const tarjeta =
+          el.closest("[data-puesto], .actual-puesto, .puesto-actual, .card, .box, .panel") ||
+          el.parentElement;
+        if (tarjeta && tarjeta !== document.body && tarjeta.children.length <= 4) {
+          tarjeta.style.display = "none";
+          tarjeta.classList.add("hidden");
+        } else {
+          el.style.display = "none";
+          el.classList.add("hidden");
+        }
+      }
+    }
+  }
+
+  function aplicarMarcaPorUsuario() {
+    const esProintel = String(usuarioActual).toUpperCase() === "165H";
+    if (!document.body.dataset.textoOriginalHeader) {
+      const headerEl = document.querySelector("header, nav, .topbar, .navbar");
+      if (headerEl) {
+        document.body.dataset.textoOriginalHeader = headerEl.innerHTML;
+      }
+    }
+
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let nodo;
+    while ((nodo = walker.nextNode())) {
+      if (!nodo.parentElement) continue;
+      if (nodo.parentElement.closest("script, style, textarea, input")) continue;
+      const original = nodo.nodeValue || "";
+      if (esProintel && /CONTRUDEPORT\s+ZONA\s+CENTRO/i.test(original)) {
+        nodo.nodeValue = original.replace(/CONTRUDEPORT\s+ZONA\s+CENTRO/gi, "PROINTEL");
+      }
+    }
+
+    const badgeMarca = document.getElementById("badgeMarcaEmpresaUsuario");
+    if (badgeMarca) {
+      badgeMarca.textContent = esProintel ? "PROINTEL" : "CONTRUDEPORT ZONA CENTRO";
+    }
+  }
+
+  function prepararControlesAccesoMultiUsuario() {
+    if (pantallaAccesoUsuario && !document.getElementById("btnPerfil165H")) {
+      const contenedorBotones =
+        (btnPerfilOviOne && btnPerfilOviOne.parentElement) ||
+        pantallaAccesoUsuario.querySelector("div");
+
+      if (contenedorBotones) {
+        const btn165H = document.createElement("button");
+        btn165H.type = "button";
+        btn165H.id = "btnPerfil165H";
+        btn165H.className =
+          btnPerfilOviOne && btnPerfilOviOne.className
+            ? btnPerfilOviOne.className
+            : "px-4 py-2.5 rounded-lg bg-slate-800 text-white font-bold text-sm hover:bg-slate-700 transition";
+        btn165H.textContent = "165H";
+        btn165H.addEventListener("click", () => {
+          perfilPendienteClave = "165H";
+          if (cajaPasswordOviOne) cajaPasswordOviOne.classList.remove("hidden");
+          if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
+          if (inputPasswordOviOne) {
+            inputPasswordOviOne.value = "";
+            inputPasswordOviOne.placeholder = "Contraseña 165H";
+            inputPasswordOviOne.focus();
+          }
+        });
+        contenedorBotones.appendChild(btn165H);
+      }
+    }
+
+    if (badgeUsuarioActivo && badgeUsuarioActivo.parentElement && !document.getElementById("badgeMarcaEmpresaUsuario")) {
+      const bMarca = document.createElement("span");
+      bMarca.id = "badgeMarcaEmpresaUsuario";
+      bMarca.className =
+        "ml-1.5 px-2 py-0.5 rounded bg-indigo-950 text-indigo-200 border border-indigo-700 text-[10px] font-extrabold uppercase";
+      bMarca.textContent =
+        String(usuarioActual).toUpperCase() === "165H"
+          ? "PROINTEL"
+          : "CONTRUDEPORT ZONA CENTRO";
+      badgeUsuarioActivo.parentElement.insertBefore(bMarca, badgeUsuarioActivo.nextSibling);
+    }
   }
 
   function ajustarEncabezadoTablaPlataforma() {
@@ -203,6 +313,8 @@
       inputExcelBolsa.parentElement.appendChild(bXls);
     }
 
+    prepararControlesAccesoMultiUsuario();
+    ocultarCuadroActualPuesto();
     ajustarEncabezadoTablaPlataforma();
   }
 
@@ -229,27 +341,6 @@
     }
   }
 
-  function establecerUsuarioActivo(nombreUsuario) {
-    try {
-      sessionStorage.setItem(SESION_USUARIO_KEY, nombreUsuario);
-    } catch (_) {}
-    if (badgeUsuarioActivo) badgeUsuarioActivo.textContent = `Usuario: ${nombreUsuario}`;
-    if (pantallaAccesoUsuario) {
-      pantallaAccesoUsuario.classList.add("hidden");
-      pantallaAccesoUsuario.style.display = "none";
-    }
-  }
-
-  function validarAccesoOviOne() {
-    const clave = inputPasswordOviOne ? inputPasswordOviOne.value.trim() : "";
-    if (clave === "ezequiel") {
-      if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
-      establecerUsuarioActivo("OviOne");
-    } else if (errorPasswordOviOne) {
-      errorPasswordOviOne.classList.remove("hidden");
-    }
-  }
-
   function formatearFechaISO(dt) {
     if (!dt || isNaN(dt.getTime())) return "";
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
@@ -272,6 +363,98 @@
 
   if (fechaCorteInput && !fechaCorteInput.value) {
     fechaCorteInput.value = formatearFechaISO(new Date());
+  }
+
+  function cargarEstadoDeUsuario(nombreUsuario) {
+    const clave = claveStorageUsuario(nombreUsuario);
+    nombreArchivoCsv = "";
+    nombreArchivoExcel = "";
+    ordenesActivas = [];
+    ordenesBajasCorte = [];
+    ordenesEvaluadas = [];
+    matrizSeguimientoRows = [];
+    cierresSensiblesDetectados = [];
+    avisoCierreSensibleOculto = false;
+    filtroActual = "TODAS";
+    if (fechaCorteInput) {
+      fechaCorteInput.value = formatearFechaISO(new Date());
+    }
+
+    try {
+      const raw = localStorage.getItem(clave);
+      if (raw) {
+        const previo = JSON.parse(raw);
+        if (previo.fechaCorte && fechaCorteInput) {
+          fechaCorteInput.value = previo.fechaCorte;
+        }
+        if (previo.filtroActual && previo.filtroActual !== "MSV") {
+          filtroActual = previo.filtroActual;
+        }
+        if (previo.nombreArchivoCsv) nombreArchivoCsv = previo.nombreArchivoCsv;
+        if (previo.nombreArchivoExcel) nombreArchivoExcel = previo.nombreArchivoExcel;
+        if (Array.isArray(previo.cierresSensiblesDetectados)) {
+          cierresSensiblesDetectados = previo.cierresSensiblesDetectados;
+        }
+        if (typeof previo.avisoCierreSensibleOculto === "boolean") {
+          avisoCierreSensibleOculto = previo.avisoCierreSensibleOculto;
+        }
+        if (Array.isArray(previo.ordenesActivas)) {
+          ordenesActivas = previo.ordenesActivas.map((o) => ({
+            ...o,
+            fecha_prog_dt: o.fecha_prog_dt ? fechaCalendarioLocal(new Date(o.fecha_prog_dt)) : null
+          }));
+        }
+        ordenesBajasCorte = Array.isArray(previo.ordenesBajasCorte) ? previo.ordenesBajasCorte : [];
+        ordenesEvaluadas = [...ordenesActivas, ...ordenesBajasCorte];
+        matrizSeguimientoRows = Array.isArray(previo.matrizSeguimientoRows)
+          ? previo.matrizSeguimientoRows
+          : [];
+      }
+    } catch (_) {}
+
+    actualizarEtiquetasArchivosGuardados();
+    actualizarSelectorCdp();
+    actualizarKPIs();
+    renderizarAlertaCierresSensibles();
+    renderizarSeguimientoRuta();
+    renderizarTabla();
+    aplicarMarcaPorUsuario();
+    ocultarCuadroActualPuesto();
+  }
+
+  function establecerUsuarioActivo(nombreUsuario, recargarDatosUsuario = true) {
+    usuarioActual = nombreUsuario;
+    try {
+      sessionStorage.setItem(SESION_USUARIO_KEY, nombreUsuario);
+    } catch (_) {}
+    if (badgeUsuarioActivo) badgeUsuarioActivo.textContent = `Usuario: ${nombreUsuario}`;
+    if (pantallaAccesoUsuario) {
+      pantallaAccesoUsuario.classList.add("hidden");
+      pantallaAccesoUsuario.style.display = "none";
+    }
+    if (recargarDatosUsuario) {
+      cargarEstadoDeUsuario(nombreUsuario);
+    } else {
+      aplicarMarcaPorUsuario();
+      ocultarCuadroActualPuesto();
+    }
+  }
+
+  function validarAccesoConClave() {
+    const perfil = perfilPendienteClave || "OviOne";
+    const claveEsperada = CREDENCIALES_USUARIOS[perfil];
+    const claveIngresada = inputPasswordOviOne ? inputPasswordOviOne.value.trim() : "";
+
+    if (claveIngresada === claveEsperada) {
+      if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
+      establecerUsuarioActivo(perfil, true);
+      if (mensajeImportacion) {
+        const marca = perfil === "165H" ? "PROINTEL" : perfil;
+        mensajeImportacion.textContent = `Sesión independiente activa: ${perfil} (${marca}).`;
+      }
+    } else if (errorPasswordOviOne) {
+      errorPasswordOviOne.classList.remove("hidden");
+    }
   }
 
   function escaparHtml(str) {
@@ -1035,6 +1218,7 @@
   function guardarEstadoLocal() {
     try {
       const payload = {
+        usuario: usuarioActual,
         fechaCorte: fechaCorteInput ? fechaCorteInput.value : "",
         filtroActual,
         nombreArchivoCsv,
@@ -1046,7 +1230,7 @@
         avisoCierreSensibleOculto,
         actualizadoEn: new Date().toISOString()
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(claveStorageUsuario(usuarioActual), JSON.stringify(payload));
     } catch (_) {}
   }
 
@@ -1169,7 +1353,10 @@
       const esCierreSensible =
         ev.cerrada_en_eta &&
         tiposSensibles.length > 0 &&
-        (!previa || !previa.cerrada_en_eta || origenRefresh === "csv_eta" || origenRefresh === "excel_bolsa");
+        (!previa ||
+          !previa.cerrada_en_eta ||
+          origenRefresh === "csv_eta" ||
+          origenRefresh === "excel_bolsa");
 
       if (esCierreSensible) {
         registrarCierreSensible(previa, ev, tiposSensibles);
@@ -1296,6 +1483,8 @@
     renderizarAlertaCierresSensibles();
     renderizarSeguimientoRuta();
     renderizarTabla();
+    aplicarMarcaPorUsuario();
+    ocultarCuadroActualPuesto();
 
     if (sincronizarNube && supabaseClient && ordenesEvaluadas.length) {
       sincronizarSupabase(true);
@@ -2205,22 +2394,24 @@
   }, 60000);
 
   if (btnPerfilSegBo) {
-    btnPerfilSegBo.addEventListener("click", () => establecerUsuarioActivo("SEG BO"));
+    btnPerfilSegBo.addEventListener("click", () => establecerUsuarioActivo("SEG BO", true));
   }
   if (btnPerfilOviOne) {
     btnPerfilOviOne.addEventListener("click", () => {
+      perfilPendienteClave = "OviOne";
       if (cajaPasswordOviOne) cajaPasswordOviOne.classList.remove("hidden");
       if (errorPasswordOviOne) errorPasswordOviOne.classList.add("hidden");
       if (inputPasswordOviOne) {
         inputPasswordOviOne.value = "";
+        inputPasswordOviOne.placeholder = "Contraseña OviOne";
         inputPasswordOviOne.focus();
       }
     });
   }
-  if (btnEntrarOviOne) btnEntrarOviOne.addEventListener("click", validarAccesoOviOne);
+  if (btnEntrarOviOne) btnEntrarOviOne.addEventListener("click", validarAccesoConClave);
   if (inputPasswordOviOne) {
     inputPasswordOviOne.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") validarAccesoOviOne();
+      if (e.key === "Enter") validarAccesoConClave();
     });
   }
   if (btnCambiarUsuario) {
@@ -2243,51 +2434,15 @@
       return "";
     }
   })();
-  if (usuarioGuardado === "SEG BO" || usuarioGuardado === "OviOne") {
-    establecerUsuarioActivo(usuarioGuardado);
-  }
 
-  const previoRaw = localStorage.getItem(STORAGE_KEY);
-  if (previoRaw) {
-    try {
-      const previo = JSON.parse(previoRaw);
-      if (previo.fechaCorte && fechaCorteInput) {
-        fechaCorteInput.value = previo.fechaCorte;
-      }
-      if (previo.filtroActual && previo.filtroActual !== "MSV") {
-        filtroActual = previo.filtroActual;
-      }
-      if (previo.nombreArchivoCsv) nombreArchivoCsv = previo.nombreArchivoCsv;
-      if (previo.nombreArchivoExcel) nombreArchivoExcel = previo.nombreArchivoExcel;
-      if (Array.isArray(previo.cierresSensiblesDetectados)) {
-        cierresSensiblesDetectados = previo.cierresSensiblesDetectados;
-      }
-      if (typeof previo.avisoCierreSensibleOculto === "boolean") {
-        avisoCierreSensibleOculto = previo.avisoCierreSensibleOculto;
-      }
-
-      if (Array.isArray(previo.ordenesActivas) && previo.ordenesActivas.length) {
-        ordenesActivas = previo.ordenesActivas.map((o) => ({
-          ...o,
-          fecha_prog_dt: o.fecha_prog_dt ? fechaCalendarioLocal(new Date(o.fecha_prog_dt)) : null
-        }));
-        ordenesBajasCorte = Array.isArray(previo.ordenesBajasCorte) ? previo.ordenesBajasCorte : [];
-        ordenesEvaluadas = [...ordenesActivas, ...ordenesBajasCorte];
-        matrizSeguimientoRows = Array.isArray(previo.matrizSeguimientoRows)
-          ? previo.matrizSeguimientoRows
-          : [];
-        actualizarEtiquetasArchivosGuardados();
-        actualizarSelectorCdp();
-        actualizarKPIs();
-        renderizarAlertaCierresSensibles();
-        renderizarSeguimientoRuta();
-        renderizarTabla();
-        if (mensajeImportacion) {
-          const cerradasPrev = ordenesActivas.filter((o) => o.cerrada_en_eta).length;
-          mensajeImportacion.textContent = `Sesión conservada al recargar (${ordenesActivas.length} órdenes · ${cerradasPrev} completadas).`;
-        }
-      }
-    } catch (_) {}
+  if (
+    usuarioGuardado === "SEG BO" ||
+    usuarioGuardado === "OviOne" ||
+    usuarioGuardado === "165H"
+  ) {
+    establecerUsuarioActivo(usuarioGuardado, true);
+  } else {
+    cargarEstadoDeUsuario(usuarioActual);
   }
 
   verificarSupabase();
