@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v32";
+  const STORAGE_KEY = "torre_control_seguimiento_v33";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -381,16 +381,21 @@
   }
 
   function esEstadoIniciadoEta(estadoRaw) {
-    return /\b(iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|started|enroute)\b/i.test(
-      String(estadoRaw || "")
-    );
+    const limpio = String(estadoRaw || "").trim();
+    if (/pendiente/i.test(limpio)) return false;
+    return /\b(iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|started|enroute)\b/i.test(limpio);
   }
 
+  // Corrección #4: el estado del CSV de ETA gobierna si está suspendida o pendiente
   function esEstadoSuspendidoEta(estadoRaw, razonSusp) {
-    if (String(razonSusp || "").trim() !== "") return true;
-    return /\b(suspendid[oa]|suspended|cancelad[oa]|no\s*completad[oa])\b/i.test(
-      String(estadoRaw || "")
-    );
+    const estadoLimpio = String(estadoRaw || "").trim();
+    if (/\b(suspendid[oa]|suspended|cancelad[oa]|no\s*completad[oa])\b/i.test(estadoLimpio)) {
+      return true;
+    }
+    if (/pendiente|iniciad[oa]|en\s*ruta|en\s*sitio|en\s*proceso|completad[oa]|cerrad[oa]/i.test(estadoLimpio)) {
+      return false;
+    }
+    return String(razonSusp || "").trim() !== "";
   }
 
   function esMsvEnServicio(texto) {
@@ -595,9 +600,10 @@
     const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "").trim() : "";
     const razonSusp = etaItem ? String(etaItem.razon_suspension || "").trim() : "";
     const cerradaEnEta = estaCargadaEta && esEstadoCerradoEta(estadoEtaRaw);
-    const iniciadaEnEta = estaCargadaEta && !cerradaEnEta && esEstadoIniciadoEta(estadoEtaRaw);
     const suspendidaEnEta =
       estaCargadaEta && !cerradaEnEta && esEstadoSuspendidoEta(estadoEtaRaw, razonSusp);
+    const iniciadaEnEta =
+      estaCargadaEta && !cerradaEnEta && !suspendidaEnEta && esEstadoIniciadoEta(estadoEtaRaw);
 
     const estadoCargaLabel = cerradaEnEta
       ? "CERRADA EN ETA"
@@ -606,7 +612,7 @@
       : iniciadaEnEta
       ? "INICIADA EN ETA"
       : estaCargadaEta
-      ? "CARGADA EN ETA"
+      ? "PENDIENTE EN ETA"
       : "NO CARGADA";
 
     const mot = claroItem ? String(claroItem.motivo_excel || "").trim().toUpperCase() : "";
@@ -616,7 +622,7 @@
     const fechaCitaDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
 
     if (suspendidaEnEta) {
-      const causaSuspension = razonSusp || coment || mot || "Causa no especificada en ETA";
+      const causaSuspension = razonSusp || coment || mot || "Suspendida en ETA";
       return {
         tipoPrincipal: "SUSPENDIDA",
         alertaClave: "SUSPENDIDA",
@@ -694,7 +700,7 @@
       };
     }
 
-    // Claro manda: si trae CITA / CIPRO / RECITA es cita y no se marca como vencida
+    // Corrección #1: Claro manda para CITA / CIPRO / RECITA; no se marca como vencida
     const esMotivoCita = /\b(CITA|RECITA|CIPRO)\b/.test(mot);
     if (esMotivoCita) {
       const partesCita = [estadoCargaLabel, mot];
@@ -768,7 +774,7 @@
       ? `SUSPENDIDA (${estadoEtaRaw})`
       : def.iniciadaEnEta
       ? `INICIADA (${estadoEtaRaw})`
-      : "CARGADA EN ETA";
+      : `PENDIENTE (${estadoEtaRaw})`;
 
     const mot = claroItem ? claroItem.motivo_excel : "";
     const coment = claroItem ? claroItem.coment_excel : "";
@@ -907,7 +913,7 @@
         : ord.posicion_ruta !== null
         ? ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw)
           ? "INICIADA"
-          : "CARGADA"
+          : "PENDIENTE"
         : "PENDIENTE";
 
       const ubicacionUnidad =
@@ -1113,6 +1119,7 @@
     };
   }
 
+  // Corrección #2: solo técnicos CDP en el selector de técnicos
   function actualizarSelectorCdp() {
     if (!filtroCdp) return;
     const previo = filtroCdp.value;
@@ -1121,7 +1128,9 @@
         .map((o) => o.cuadrilla_cdp)
         .filter((cdp) => esTecnicoCdpValido(cdp))
     );
-    const lista = Array.from(setCdps).sort();
+    const lista = Array.from(setCdps).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
 
     const totalCdp = ordenesEvaluadas.filter((o) => esTecnicoCdpValido(o.cuadrilla_cdp)).length;
     filtroCdp.innerHTML = `<option value="TODOS">Todos los Técnicos CDP (${totalCdp})</option>`;
@@ -1161,7 +1170,9 @@
   }
 
   function reportarCerradasAJefe() {
-    const enRuta = ordenesActivas.filter((o) => o.posicion_ruta !== null && esTecnicoCdpValido(o.cuadrilla_cdp));
+    const enRuta = ordenesActivas.filter(
+      (o) => o.posicion_ruta !== null && esTecnicoCdpValido(o.cuadrilla_cdp)
+    );
     const cerradasEta = enRuta.filter((o) => o.cerrada_en_eta);
     const pendientesEta = enRuta.filter((o) => !o.cerrada_en_eta && !o.suspendida_en_eta);
     const suspendidasEta = enRuta.filter((o) => o.suspendida_en_eta);
@@ -1178,6 +1189,7 @@
     }
   }
 
+  // Correcciones #2 y #3: solo carritos CDP, mostrando INICIADA y SUSPENDIDA en la secuencia
   function renderizarSeguimientoRuta() {
     const cont = document.getElementById("timelineTecnicos");
     if (!cont) return;
@@ -1231,7 +1243,9 @@
           cursorHora = Math.min(horaFinDia - 1.2, hFin + 0.25);
 
           const estaCerrada = Boolean(ord.cerrada_en_eta);
-          const estaSuspendida = Boolean(!estaCerrada && ord.suspendida_en_eta);
+          const estaSuspendida = Boolean(
+            !estaCerrada && (ord.suspendida_en_eta || esEstadoSuspendidoEta(ord.estado_eta_raw, ord.razon_suspension))
+          );
           const estaIniciada = Boolean(
             !estaCerrada && !estaSuspendida && (ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw))
           );
@@ -1243,9 +1257,9 @@
         const suspendidasCount = bloquesCalculados.filter((b) => b.estaSuspendida).length;
         const pctAvance = total > 0 ? Math.round((cerradasCount / total) * 100) : 0;
 
-        // El carrito se ubica sobre la orden iniciada activa o la siguiente pendiente no cerrada
         const ordenIniciadaActiva = bloquesCalculados.find((b) => b.estaIniciada);
-        const siguientePendiente = ordenIniciadaActiva || bloquesCalculados.find((b) => !b.estaCerrada);
+        const siguientePendiente =
+          ordenIniciadaActiva || bloquesCalculados.find((b) => !b.estaCerrada && !b.estaSuspendida) || bloquesCalculados.find((b) => !b.estaCerrada);
         const ultimaCerrada = [...bloquesCalculados].reverse().find((b) => b.estaCerrada);
 
         let horaUnidad = horaRefDec;
@@ -1741,7 +1755,7 @@
       } else if (gestionVal === "SUSPENDIDA") {
         gestionFill = "FEE2E2";
         gestionText = "991B1B";
-      } else if (gestionVal === "INICIADA" || gestionVal === "CARGADA") {
+      } else if (gestionVal === "INICIADA") {
         gestionFill = "FEF9C3";
         gestionText = "0F172A";
       }
@@ -1759,7 +1773,11 @@
       } else if (diloVal.includes("CITA") || diloVal.includes("CIPRO")) {
         diloFill = "E0F2FE";
         diloText = "0369A1";
-      } else if (diloVal.includes("COMPLETADA") || diloVal.includes("CERRADA") || diloVal.includes("LISTO")) {
+      } else if (
+        diloVal.includes("COMPLETADA") ||
+        diloVal.includes("CERRADA") ||
+        diloVal.includes("LISTO")
+      ) {
         diloFill = "DCFCE7";
         diloText = "166534";
       }
