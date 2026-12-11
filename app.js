@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_KEY = "torre_control_seguimiento_v30";
+  const STORAGE_KEY = "torre_control_seguimiento_v32";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v1";
 
   let supabaseClient = null;
@@ -60,6 +60,32 @@
   const filtroCdp = document.getElementById("filtroCdp");
   const buscadorInput = document.getElementById("buscadorInput");
   const badgeFiltroActual = document.getElementById("badgeFiltroActual");
+
+  function esTecnicoCdpValido(codigo) {
+    return /^CDP\d+/i.test(String(codigo || "").trim());
+  }
+
+  function ajustarEncabezadoTablaPlataforma() {
+    if (!tbodyOrdenes) return;
+    const tabla = tbodyOrdenes.closest("table");
+    const theadRow = tabla ? tabla.querySelector("thead tr") : null;
+    if (!theadRow) return;
+
+    const ths = Array.from(theadRow.querySelectorAll("th"));
+    ths.forEach((th) => {
+      const txt = th.textContent.replace(/\s+/g, " ").trim().toUpperCase();
+      if (
+        txt.includes("DÍAS / FEC_CITA") ||
+        txt.includes("DIAS / FEC_CITA") ||
+        txt.includes("CLIENTE / UBICACIÓN") ||
+        txt.includes("CLIENTE / UBICACION")
+      ) {
+        th.style.display = "none";
+      } else if (txt.includes("CLARO (MOT")) {
+        th.textContent = "CLARO (MOT / COMENTARIO EXACTOS)";
+      }
+    });
+  }
 
   function aplicarEstiloMinimalistaYControles() {
     if (!document.getElementById("torreMinimalLuxuryStyles")) {
@@ -149,6 +175,8 @@
       bXls.className = "text-[10.5px] font-semibold text-emerald-700 mt-1 hidden truncate";
       inputExcelBolsa.parentElement.appendChild(bXls);
     }
+
+    ajustarEncabezadoTablaPlataforma();
   }
 
   function actualizarEtiquetasArchivosGuardados() {
@@ -369,33 +397,8 @@
     return /\b(MSV|PUESTA\s*EN\s*SERVICIO|EN\s*SERVICIO)\b/i.test(String(texto || ""));
   }
 
-  function extraerDetallePosteriorAlMotivo(coment, mot, fechaCitaTexto = "") {
-    let txt = String(coment || "").trim();
-    if (!txt) return "";
-
-    if (mot) {
-      txt = txt.replace(new RegExp(`^\\b${mot}\\b[:\\-\\s]*`, "i"), "").trim();
-    }
-
-    const mFechaYResto = txt.match(
-      /^(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\s*(?:\/\s*([A-Z0-9]{1,5})\s*)?(.*)$/i
-    );
-    if (mFechaYResto) {
-      const fechaRaw = mFechaYResto[1];
-      const dtParseada = parsearFechaFlexible(fechaRaw, false);
-      const fechaNorm = dtParseada ? formatearFechaCorta(dtParseada) : fechaRaw;
-      const incluirFecha = !fechaCitaTexto || fechaNorm !== fechaCitaTexto;
-      const subCod = (mFechaYResto[2] || "").trim();
-      const resto = (mFechaYResto[3] || "").replace(/^[\s\/\-:]+/, "").trim();
-      return [incluirFecha ? fechaNorm : "", subCod, resto].filter(Boolean).join(" · ");
-    }
-
-    const mSlashCod = txt.match(/^\/\s*([A-Z0-9]{1,5})\s+(.*)$/i);
-    if (mSlashCod) {
-      return `${mSlashCod[1].trim()} · ${mSlashCod[2].trim()}`;
-    }
-
-    return txt.replace(/^\/+/, "").trim();
+  function extraerDetallePosteriorAlMotivo(coment) {
+    return String(coment || "").trim();
   }
 
   function extraerOrdenesDesdeEta(filasEta) {
@@ -426,8 +429,8 @@
       const idTec = obtenerValorColumna(f, ["Identificador Tecnico", "Identificador Técnico", "COD_TEC"]);
       const tecRaw = obtenerValorColumna(f, ["Tecnico", "Técnico", "Recurso"]);
       const tecnico = (
-        (/^CDP\d+/i.test(idTec) ? idTec : "") ||
-        (/^CDP\d+/i.test(tecRaw) ? tecRaw : "") ||
+        (esTecnicoCdpValido(idTec) ? idTec : "") ||
+        (esTecnicoCdpValido(tecRaw) ? tecRaw : "") ||
         idTec ||
         tecRaw ||
         "SIN_ASIGNAR"
@@ -536,7 +539,7 @@
       const calle = obtenerValorColumna(r, ["CALLE"]);
       const numCasa = obtenerValorColumna(r, ["NO", "NUM"]);
       const producto = obtenerValorColumna(r, ["PRODUCTO"]);
-      const detallePostMot = extraerDetallePosteriorAlMotivo(coment, mot, fecCitaTexto);
+      const detallePostMot = extraerDetallePosteriorAlMotivo(coment);
 
       if (!mapaExcelPorSol.has(solKey)) {
         mapaExcelPorSol.set(solKey, {
@@ -587,8 +590,7 @@
     }
   }
 
-  // Si en Claro el motivo es CIPRO / CITA / RECITA y el comentario es cita, se trata como cita sin marcarla como vencida
-  function definirTipoSolicitud(etaItem, claroItem, fechaCorte) {
+  function definirTipoSolicitud(etaItem, claroItem) {
     const estaCargadaEta = Boolean(etaItem);
     const estadoEtaRaw = etaItem ? String(etaItem.estado_eta_raw || "").trim() : "";
     const razonSusp = etaItem ? String(etaItem.razon_suspension || "").trim() : "";
@@ -608,16 +610,13 @@
       : "NO CARGADA";
 
     const mot = claroItem ? String(claroItem.motivo_excel || "").trim().toUpperCase() : "";
-    const coment = claroItem ? String(claroItem.coment_excel || "").trim().toUpperCase() : "";
-    const detallePost = claroItem ? String(claroItem.detalle_post_mot || "").trim() : "";
+    const coment = claroItem ? String(claroItem.coment_excel || "").trim() : "";
     const texto = `${mot} ${coment} ${estadoEtaRaw} ${razonSusp}`.toUpperCase();
     const esMsv = !cerradaEnEta && esMsvEnServicio(texto);
-
     const fechaCitaDt = claroItem ? fechaCalendarioLocal(claroItem.fecha_cita_dt) : null;
 
     if (suspendidaEnEta) {
-      const causaSuspension =
-        razonSusp || detallePost || coment || mot || "Causa no especificada en ETA";
+      const causaSuspension = razonSusp || coment || mot || "Causa no especificada en ETA";
       return {
         tipoPrincipal: "SUSPENDIDA",
         alertaClave: "SUSPENDIDA",
@@ -627,6 +626,7 @@
         esCritica: true,
         cerradaEnEta: false,
         suspendidaEnEta: true,
+        iniciadaEnEta: false,
         esMsv
       };
     }
@@ -641,12 +641,13 @@
         esCritica: false,
         cerradaEnEta: true,
         suspendidaEnEta: false,
+        iniciadaEnEta: false,
         esMsv: false
       };
     }
 
     if (/\b(POMPX|PONPX)\b/.test(texto)) {
-      const extra = detallePost ? ` · ${detallePost}` : "";
+      const extra = coment ? ` · ${coment}` : "";
       return {
         tipoPrincipal: "POMPX",
         alertaClave: "POMPX",
@@ -656,12 +657,13 @@
         esCritica: true,
         cerradaEnEta: false,
         suspendidaEnEta: false,
+        iniciadaEnEta,
         esMsv
       };
     }
 
     if (/CORCO|CORTO/.test(texto)) {
-      const extra = detallePost ? ` · ${detallePost}` : "";
+      const extra = coment ? ` · ${coment}` : "";
       return {
         tipoPrincipal: "CORCO",
         alertaClave: "CORCO",
@@ -671,12 +673,13 @@
         esCritica: true,
         cerradaEnEta: false,
         suspendidaEnEta: false,
+        iniciadaEnEta,
         esMsv
       };
     }
 
     if (/LGTNR/.test(texto)) {
-      const extra = detallePost ? ` · ${detallePost}` : "";
+      const extra = coment ? ` · ${coment}` : "";
       return {
         tipoPrincipal: "LGTNR",
         alertaClave: "LGTNR",
@@ -686,20 +689,16 @@
         esCritica: true,
         cerradaEnEta: false,
         suspendidaEnEta: false,
+        iniciadaEnEta,
         esMsv
       };
     }
 
+    // Claro manda: si trae CITA / CIPRO / RECITA es cita y no se marca como vencida
     const esMotivoCita = /\b(CITA|RECITA|CIPRO)\b/.test(mot);
     if (esMotivoCita) {
-      const fechaFmt = fechaCitaDt
-        ? formatearFechaCorta(fechaCitaDt)
-        : claroItem && claroItem.fecha_cita_texto
-        ? claroItem.fecha_cita_texto
-        : "";
       const partesCita = [estadoCargaLabel, mot];
-      if (fechaFmt) partesCita.push(fechaFmt);
-      if (detallePost) partesCita.push(detallePost);
+      if (coment) partesCita.push(coment);
 
       return {
         tipoPrincipal: "CITA_PROGRAMADA",
@@ -710,12 +709,13 @@
         esCritica: false,
         cerradaEnEta: false,
         suspendidaEnEta: false,
+        iniciadaEnEta,
         esMsv
       };
     }
 
     if (mot) {
-      const extraDet = detallePost ? ` · ${detallePost}` : "";
+      const extraDet = coment ? ` · ${coment}` : "";
       return {
         tipoPrincipal: mot,
         alertaClave: mot,
@@ -725,11 +725,12 @@
         esCritica: /LISTO/i.test(mot),
         cerradaEnEta: false,
         suspendidaEnEta: false,
+        iniciadaEnEta,
         esMsv
       };
     }
 
-    const extraSinMot = detallePost ? ` · ${detallePost}` : "";
+    const extraSinMot = coment ? ` · ${coment}` : "";
     return {
       tipoPrincipal: estaCargadaEta ? "EN_RUTA" : "BOLSA",
       alertaClave: estaCargadaEta ? "EN_RUTA_INICIADA" : "BOLSA",
@@ -739,23 +740,25 @@
       esCritica: false,
       cerradaEnEta: false,
       suspendidaEnEta: false,
+      iniciadaEnEta,
       esMsv
     };
   }
 
-  function combinarOrdenEtaConClaro(etaItem, claroItem, fechaCorte, indice) {
+  function combinarOrdenEtaConClaro(etaItem, claroItem, _fechaCorte, indice) {
     const nSol = etaItem ? etaItem.numero_solicitud : claroItem.n_sol;
     const ot = etaItem ? etaItem.orden_trabajo : nSol;
     const cuadrilla =
-      (etaItem && /^CDP\d+/i.test(etaItem.tecnico_eta) ? etaItem.tecnico_eta : "") ||
-      (claroItem && claroItem.cod_tec) ||
+      (etaItem && esTecnicoCdpValido(etaItem.tecnico_eta) ? etaItem.tecnico_eta : "") ||
+      (claroItem && esTecnicoCdpValido(claroItem.cod_tec) ? claroItem.cod_tec : "") ||
       (etaItem && etaItem.tecnico_eta !== "SIN_ASIGNAR" ? etaItem.tecnico_eta : "") ||
+      (claroItem && claroItem.cod_tec) ||
       "SIN_ASIGNAR";
 
-    const tieneTecnicoCdp = /^CDP\d+/i.test(cuadrilla);
+    const tieneTecnicoCdp = esTecnicoCdpValido(cuadrilla);
     const posicionRuta = etaItem ? etaItem.posicion_ruta : null;
     const estadoEtaRaw = etaItem ? etaItem.estado_eta_raw : "No cargada en ETA";
-    const def = definirTipoSolicitud(etaItem, claroItem, fechaCorte);
+    const def = definirTipoSolicitud(etaItem, claroItem);
 
     const estadoRuta = !etaItem
       ? "BOLSA CLARO"
@@ -763,6 +766,8 @@
       ? `CERRADA (${estadoEtaRaw})`
       : def.suspendidaEnEta
       ? `SUSPENDIDA (${estadoEtaRaw})`
+      : def.iniciadaEnEta
+      ? `INICIADA (${estadoEtaRaw})`
       : "CARGADA EN ETA";
 
     const mot = claroItem ? claroItem.motivo_excel : "";
@@ -793,13 +798,15 @@
       (etaItem && etaItem.ubicacion_eta) ||
       "";
 
-    const partesResumen = [];
-    if (posicionRuta) partesResumen.push(`Ruta #${posicionRuta}`);
-    if (etaItem && estadoEtaRaw) partesResumen.push(`ETA: ${estadoEtaRaw}`);
-    if (razonSusp) partesResumen.push(`Causa susp: ${razonSusp}`);
-    if (mot) partesResumen.push(`MOT: ${mot}`);
-    if (detallePostMot) partesResumen.push(detallePostMot);
-    else if (coment) partesResumen.push(coment);
+    const etiquetaMotivo = claroItem
+      ? mot
+        ? `MOT: ${mot}`
+        : "Sin MOT en Claro"
+      : "Sin solicitud en Claro";
+
+    const memoClaroExacto = coment
+      ? `${etiquetaMotivo} — ${coment}`
+      : etiquetaMotivo;
 
     return {
       es_valida: true,
@@ -815,6 +822,7 @@
       clasificacion_cita: def.tipoPrincipal,
       cerrada_en_eta: def.cerradaEnEta,
       suspendida_en_eta: def.suspendidaEnEta,
+      iniciada_en_eta: def.iniciadaEnEta,
       es_msv: def.esMsv,
       razon_suspension: razonSusp,
       motivo_excel: mot,
@@ -839,7 +847,7 @@
       fecha_prog_dt: fechaCitaDt,
       inicio_hora: etaItem ? etaItem.inicio_hora : null,
       fin_hora: etaItem ? etaItem.fin_hora : null,
-      memo_resumen: partesResumen.join(" · ") || `SOL ${nSol}`,
+      memo_resumen: memoClaroExacto,
       alertas,
       es_critica: def.esCritica
     };
@@ -855,17 +863,17 @@
     }
 
     const suspendidasSinMotivo = ordenesVigentes.filter(
-      (o) => o.suspendida_en_eta && !o.razon_suspension && !o.detalle_post_mot
+      (o) => o.suspendida_en_eta && !o.razon_suspension && !o.coment_excel
     );
     if (suspendidasSinMotivo.length > 0) {
       avisos.push(`${suspendidasSinMotivo.length} suspendidas sin causa detallada`);
     }
 
     const unidadesSinTecnico = ordenesEta.filter(
-      (e) => !e.tecnico_eta || e.tecnico_eta === "SIN_ASIGNAR"
+      (e) => !e.tecnico_eta || !esTecnicoCdpValido(e.tecnico_eta)
     );
     if (unidadesSinTecnico.length > 0) {
-      avisos.push(`${unidadesSinTecnico.length} filas ETA sin técnico`);
+      avisos.push(`${unidadesSinTecnico.length} filas ETA sin técnico CDP`);
     }
 
     return avisos;
@@ -897,7 +905,7 @@
         : ord.suspendida_en_eta
         ? "SUSPENDIDA"
         : ord.posicion_ruta !== null
-        ? esEstadoIniciadoEta(ord.estado_eta_raw)
+        ? ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw)
           ? "INICIADA"
           : "CARGADA"
         : "PENDIENTE";
@@ -908,13 +916,6 @@
             ? `Cerrada en Pos #${ord.posicion_ruta} (${ord.cuadrilla_cdp})`
             : `En Ruta Pos #${ord.posicion_ruta} (${ord.cuadrilla_cdp})`
           : `Bolsa Claro (${ord.cuadrilla_cdp})`;
-
-      const comentarioCompuesto = [
-        ord.razon_suspension ? `SUSPENSION: ${ord.razon_suspension}` : "",
-        ord.detalle_post_mot || ord.coment_excel || ""
-      ]
-        .filter(Boolean)
-        .join(" | ");
 
       filas.push({
         N_SOL: ord.numero_solicitud,
@@ -927,8 +928,8 @@
         ACC: ord.producto_acc || "",
         FEC_CITA: fecCitaISO || ord.fecha_programacion || "",
         MOT: ord.motivo_excel || "",
-        COMENTARIO_POST_MOTIVO: ord.detalle_post_mot || "",
-        COMENT: comentarioCompuesto
+        COMENTARIO_POST_MOTIVO: ord.coment_excel || "",
+        COMENT: ord.coment_excel || ""
       });
     }
 
@@ -944,7 +945,7 @@
         ACC: baj.producto_acc || "",
         FEC_CITA: formatearFechaISO(baj.fecha_prog_dt) || "",
         MOT: baj.motivo_excel || "",
-        COMENTARIO_POST_MOTIVO: baj.detalle_post_mot || "",
+        COMENTARIO_POST_MOTIVO: baj.coment_excel || "",
         COMENT: baj.motivo_baja || ""
       });
     }
@@ -994,7 +995,9 @@
           previa.cuadrilla_cdp !== ev.cuadrilla_cdp ||
           previa.motivo_excel !== ev.motivo_excel ||
           previa.fecha_programacion !== ev.fecha_programacion ||
-          previa.cerrada_en_eta !== ev.cerrada_en_eta);
+          previa.cerrada_en_eta !== ev.cerrada_en_eta ||
+          previa.iniciada_en_eta !== ev.iniciada_en_eta ||
+          previa.suspendida_en_eta !== ev.suspendida_en_eta);
 
       nuevasActivas.push({
         ...ev,
@@ -1113,10 +1116,15 @@
   function actualizarSelectorCdp() {
     if (!filtroCdp) return;
     const previo = filtroCdp.value;
-    const setCdps = new Set(ordenesEvaluadas.map((o) => o.cuadrilla_cdp));
+    const setCdps = new Set(
+      ordenesEvaluadas
+        .map((o) => o.cuadrilla_cdp)
+        .filter((cdp) => esTecnicoCdpValido(cdp))
+    );
     const lista = Array.from(setCdps).sort();
 
-    filtroCdp.innerHTML = `<option value="TODOS">Todos los Técnicos / Bolsas (${ordenesEvaluadas.length})</option>`;
+    const totalCdp = ordenesEvaluadas.filter((o) => esTecnicoCdpValido(o.cuadrilla_cdp)).length;
+    filtroCdp.innerHTML = `<option value="TODOS">Todos los Técnicos CDP (${totalCdp})</option>`;
     for (const cdp of lista) {
       const count = ordenesEvaluadas.filter((o) => o.cuadrilla_cdp === cdp).length;
       const marcaTaller = UNIDADES_TALLER.includes(cdp) ? " [TALLER]" : "";
@@ -1126,6 +1134,7 @@
       filtroCdp.appendChild(opt);
     }
     if (lista.includes(previo)) filtroCdp.value = previo;
+    else filtroCdp.value = "TODOS";
   }
 
   function actualizarKPIs() {
@@ -1152,7 +1161,7 @@
   }
 
   function reportarCerradasAJefe() {
-    const enRuta = ordenesActivas.filter((o) => o.posicion_ruta !== null);
+    const enRuta = ordenesActivas.filter((o) => o.posicion_ruta !== null && esTecnicoCdpValido(o.cuadrilla_cdp));
     const cerradasEta = enRuta.filter((o) => o.cerrada_en_eta);
     const pendientesEta = enRuta.filter((o) => !o.cerrada_en_eta && !o.suspendida_en_eta);
     const suspendidasEta = enRuta.filter((o) => o.suspendida_en_eta);
@@ -1184,8 +1193,10 @@
         horaSimuladaDecimal !== null ? `Hora Simulada: ${hh}:${mm}` : `Hora Real: ${hh}:${mm}`;
     }
 
-    if (!ordenesActivas.length) {
-      cont.innerHTML = `<div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">Sube el CSV de ETA para visualizar la ruta y la unidad con escalera de cada cuadrilla.</div>`;
+    const ordenesCdp = ordenesActivas.filter((o) => esTecnicoCdpValido(o.cuadrilla_cdp));
+
+    if (!ordenesCdp.length) {
+      cont.innerHTML = `<div class="text-xs text-slate-500 py-5 text-center border border-dashed border-slate-200 rounded-lg">Sube el CSV de ETA para visualizar la secuencia y el carrito de cada técnico CDP.</div>`;
       return;
     }
 
@@ -1194,8 +1205,8 @@
     const rangoHoras = horaFinDia - horaInicioDia;
 
     const grupos = new Map();
-    for (const o of ordenesActivas) {
-      const clave = o.cuadrilla_cdp || "SIN_ASIGNAR";
+    for (const o of ordenesCdp) {
+      const clave = o.cuadrilla_cdp;
       if (!grupos.has(clave)) grupos.set(clave, []);
       grupos.get(clave).push(o);
     }
@@ -1206,8 +1217,7 @@
     );
 
     const filasHtml = Array.from(grupos.entries())
-      .sort((a, b) => b[1].length - a[1].length)
-      .slice(0, 40)
+      .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
       .map(([cdp, items]) => {
         const ordenados = [...items].sort(
           (a, b) => (a.posicion_ruta ?? 999) - (b.posicion_ruta ?? 999)
@@ -1221,13 +1231,21 @@
           cursorHora = Math.min(horaFinDia - 1.2, hFin + 0.25);
 
           const estaCerrada = Boolean(ord.cerrada_en_eta);
-          return { ord, hIni, hFin, estaCerrada };
+          const estaSuspendida = Boolean(!estaCerrada && ord.suspendida_en_eta);
+          const estaIniciada = Boolean(
+            !estaCerrada && !estaSuspendida && (ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw))
+          );
+          return { ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada };
         });
 
         const cerradasCount = bloquesCalculados.filter((b) => b.estaCerrada).length;
+        const iniciadasCount = bloquesCalculados.filter((b) => b.estaIniciada).length;
+        const suspendidasCount = bloquesCalculados.filter((b) => b.estaSuspendida).length;
         const pctAvance = total > 0 ? Math.round((cerradasCount / total) * 100) : 0;
 
-        const siguientePendiente = bloquesCalculados.find((b) => !b.estaCerrada);
+        // El carrito se ubica sobre la orden iniciada activa o la siguiente pendiente no cerrada
+        const ordenIniciadaActiva = bloquesCalculados.find((b) => b.estaIniciada);
+        const siguientePendiente = ordenIniciadaActiva || bloquesCalculados.find((b) => !b.estaCerrada);
         const ultimaCerrada = [...bloquesCalculados].reverse().find((b) => b.estaCerrada);
 
         let horaUnidad = horaRefDec;
@@ -1242,42 +1260,46 @@
           Math.min(96, ((horaUnidad - horaInicioDia) / rangoHoras) * 100)
         );
 
-        const tieneAlertaCritica = ordenados.some(
-          (x) =>
-            !x.cerrada_en_eta &&
-            (x.alertas.includes("CORCO") ||
-              x.alertas.includes("POMPX") ||
-              x.alertas.includes("SUSPENDIDA"))
+        const tieneAlertaCritica = bloquesCalculados.some(
+          (b) =>
+            !b.estaCerrada &&
+            (b.ord.alertas.includes("CORCO") ||
+              b.ord.alertas.includes("POMPX") ||
+              b.estaSuspendida)
         );
 
         const bloquesOrdenes = bloquesCalculados
-          .map(({ ord, hIni, hFin, estaCerrada }) => {
+          .map(({ ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada }) => {
             const leftPct = Math.max(
               0,
               Math.min(94, ((hIni - horaInicioDia) / rangoHoras) * 100)
             );
             const widthPct = Math.max(
-              6,
+              7,
               Math.min(100 - leftPct, ((hFin - hIni) / rangoHoras) * 100)
             );
 
             let colorClase = "bg-sky-600 text-white border-sky-800";
+            let prefijoEstado = "";
             if (estaCerrada) {
               colorClase = "bg-emerald-600 text-white border-emerald-800";
-            } else if (ord.suspendida_en_eta || ord.alertas.includes("SUSPENDIDA")) {
+              prefijoEstado = "✓ ";
+            } else if (estaSuspendida) {
               colorClase = "bg-rose-700 text-white border-rose-950";
-            } else if (
-              ord.alertas.includes("CORCO") ||
-              ord.alertas.includes("POMPX")
-            ) {
-              colorClase = "bg-amber-600 text-white border-amber-800";
+              prefijoEstado = "■ SUSP ";
+            } else if (estaIniciada) {
+              colorClase = "bg-amber-500 text-slate-950 border-amber-700 ring-2 ring-amber-300";
+              prefijoEstado = "▶ INIC ";
+            } else if (ord.alertas.includes("CORCO") || ord.alertas.includes("POMPX")) {
+              colorClase = "bg-orange-600 text-white border-orange-800";
             } else if (ord.posicion_ruta !== null) {
               colorClase = "bg-indigo-600 text-white border-indigo-800";
             }
 
-            const etiquetaPos = ord.posicion_ruta
-              ? `${estaCerrada ? "✓ " : ""}#${ord.posicion_ruta} · ${ord.numero_solicitud}`
-              : `${estaCerrada ? "✓ " : ""}${ord.numero_solicitud}`;
+            const baseLabel = ord.posicion_ruta
+              ? `#${ord.posicion_ruta} · ${ord.numero_solicitud}`
+              : ord.numero_solicitud;
+            const etiquetaPos = `${prefijoEstado}${baseLabel}`;
 
             return `
               <div title="${escaparHtml(etiquetaPos)} (${escaparHtml(
@@ -1295,16 +1317,29 @@
           ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-extrabold">TALLER</span>`
           : "";
 
-        const destinoActual = siguientePendiente
+        const destinoActual = ordenIniciadaActiva
+          ? ordenIniciadaActiva.ord.posicion_ruta
+            ? `Iniciada #${ordenIniciadaActiva.ord.posicion_ruta}`
+            : `Iniciada ${ordenIniciadaActiva.ord.numero_solicitud}`
+          : siguientePendiente
           ? siguientePendiente.ord.posicion_ruta
             ? `Va a #${siguientePendiente.ord.posicion_ruta}`
             : `Va a ${siguientePendiente.ord.numero_solicitud}`
           : "Ruta cerrada";
 
+        const extrasSecuencia = [
+          iniciadasCount > 0 ? `${iniciadasCount} inic.` : "",
+          suspendidasCount > 0 ? `${suspendidasCount} susp.` : ""
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
         const indicadorDerecha = tieneAlertaCritica
-          ? `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold whitespace-nowrap">⚠ ${cerradasCount}/${total}</span>`
-          : `<span class="text-[10px] font-bold text-slate-600">${cerradasCount}/${total} · ${escaparHtml(
-              destinoActual
+          ? `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold whitespace-nowrap">⚠ ${cerradasCount}/${total}${
+              suspendidasCount > 0 ? ` · ${suspendidasCount}S` : ""
+            }</span>`
+          : `<span class="text-[10px] font-bold text-slate-600 whitespace-nowrap">${cerradasCount}/${total} · ${escaparHtml(
+              [destinoActual, extrasSecuencia].filter(Boolean).join(" · ")
             )}</span>`;
 
         return `
@@ -1328,7 +1363,7 @@
               ${bloquesOrdenes}
               <div title="Hora de referencia" style="left:${pctHoraActual}%;" class="absolute top-0 bottom-0 w-0.5 bg-rose-600/70 z-10 pointer-events-none"></div>
               <div title="Unidad ${escaparHtml(cdp)} · Cerradas ${cerradasCount}/${total} · ${escaparHtml(
-          destinoActual
+          [destinoActual, extrasSecuencia].filter(Boolean).join(" · ")
         )}"
                 style="left:${pctUnidad}%;"
                 class="carrito-unidad ${tieneAlertaCritica ? "carrito-alerta" : ""}">
@@ -1360,7 +1395,12 @@
       }</span>`;
     }
     if (orden.suspendida_en_eta) {
-      return `<span class="badge-alerta bg-rose-700 text-white">SUSPENDIDA${
+      return `<span class="badge-alerta bg-rose-700 text-white">■ SUSPENDIDA${
+        orden.posicion_ruta ? ` · #${escaparHtml(orden.posicion_ruta)}` : ""
+      }</span>`;
+    }
+    if (orden.iniciada_en_eta) {
+      return `<span class="badge-alerta bg-amber-500 text-slate-950 font-extrabold">▶ INICIADA${
         orden.posicion_ruta ? ` · #${escaparHtml(orden.posicion_ruta)}` : ""
       }</span>`;
     }
@@ -1393,6 +1433,7 @@
   }
 
   function renderizarTabla() {
+    ajustarEncabezadoTablaPlataforma();
     if (!tbodyOrdenes) return;
     const q = buscadorInput ? buscadorInput.value.trim().toUpperCase() : "";
     const cdpSel = filtroCdp ? filtroCdp.value : "TODOS";
@@ -1413,7 +1454,7 @@
       if (cdpSel !== "TODOS" && o.cuadrilla_cdp !== cdpSel) return false;
       if (q) {
         const motivoBaja = o.motivo_baja || "";
-        const bloque = `${o.orden_trabajo} ${o.cliente} ${o.cuadrilla_cdp} ${o.estado_ruta} ${o.estado_operativo} ${o.dilo_label} ${o.memo_resumen} ${motivoBaja}`.toUpperCase();
+        const bloque = `${o.orden_trabajo} ${o.cuadrilla_cdp} ${o.estado_ruta} ${o.estado_operativo} ${o.dilo_label} ${o.motivo_excel} ${o.coment_excel} ${o.memo_resumen} ${motivoBaja}`.toUpperCase();
         if (!bloque.includes(q)) return false;
       }
       return true;
@@ -1424,7 +1465,7 @@
     }
 
     if (!filtradas.length) {
-      tbodyOrdenes.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-500">No hay registros que coincidan con el filtro seleccionado.</td></tr>`;
+      tbodyOrdenes.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-500">No hay registros que coincidan con el filtro seleccionado.</td></tr>`;
       return;
     }
 
@@ -1437,6 +1478,8 @@
           ? "bg-emerald-50/40 hover:bg-emerald-50"
           : o.suspendida_en_eta || o.estado_operativo === "POMPX"
           ? "bg-red-50/50 hover:bg-red-50"
+          : o.iniciada_en_eta
+          ? "bg-amber-50/50 hover:bg-amber-50"
           : o.posicion_ruta !== null
           ? "bg-indigo-50/40 hover:bg-indigo-50/80"
           : "hover:bg-slate-50";
@@ -1445,7 +1488,16 @@
           ? `<span class="block text-[10px] font-bold text-emerald-700">Técnico asignado</span>`
           : `<span class="block text-[10px] text-slate-400">Ruta / sin CDP</span>`;
 
-        const comentarioMostrar = esBaja ? o.motivo_baja : o.memo_resumen;
+        const tieneMotivo = Boolean(o.motivo_excel);
+        const badgeMot = tieneMotivo
+          ? `<span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">MOT: ${escaparHtml(
+              o.motivo_excel
+            )}</span>`
+          : `<span class="inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-semibold">Sin MOT</span>`;
+
+        const comentarioExacto = esBaja
+          ? o.motivo_baja
+          : o.coment_excel || (tieneMotivo ? "" : "Sin comentario en Claro");
 
         return `
           <tr class="${fondoFila} transition">
@@ -1458,25 +1510,12 @@
               ${escaparHtml(o.cuadrilla_cdp)}
               ${marcaTec}
             </td>
-            <td class="py-2 px-3 whitespace-nowrap">
-              <div class="text-slate-700"><span class="font-semibold">Días:</span> ${escaparHtml(
-                o.fecha_contrato || "-"
-              )}</div>
-              <div class="text-slate-700"><span class="font-semibold">FEC_CITA:</span> ${escaparHtml(
-                o.fecha_programacion || "-"
-              )}</div>
-            </td>
-            <td class="py-2 px-3 max-w-[200px]">
-              <div class="font-semibold text-slate-900 truncate" title="${escaparHtml(
-                o.cliente
-              )}">${escaparHtml(o.cliente)}</div>
-              <div class="text-[11px] text-slate-500 truncate">${escaparHtml(o.ubicacion)}</div>
-            </td>
-            <td class="py-2 px-3 max-w-[270px]">
+            <td class="py-2 px-3 max-w-[380px]">
+              <div class="mb-0.5">${badgeMot}</div>
               <div class="${
-                esBaja ? "text-rose-900 font-medium" : "text-slate-800"
-              } line-clamp-2" title="${escaparHtml(comentarioMostrar)}">${escaparHtml(
-          comentarioMostrar
+                esBaja ? "text-rose-900 font-medium" : "text-slate-800 font-mono text-[11.5px]"
+              } break-words" title="${escaparHtml(comentarioExacto)}">${escaparHtml(
+          comentarioExacto
         )}</div>
             </td>
             <td class="py-2 px-3 text-right whitespace-nowrap">
