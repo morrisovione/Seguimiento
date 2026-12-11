@@ -9,7 +9,7 @@
     "PMUNC", "MECON", "FPOST", "CLIDU", "NQSER", "FTAP", "FIPTV", "IPTVH",
     "ATELI", "FIWAY", "FPOS1", "EXCED"
   ];
-  const STORAGE_PREFIX = "torre_control_seguimiento_v35";
+  const STORAGE_PREFIX = "torre_control_seguimiento_v36";
   const SESION_USUARIO_KEY = "torre_control_usuario_activo_v2";
 
   const CREDENCIALES_USUARIOS = {
@@ -88,13 +88,20 @@
   }
 
   function ocultarCuadroActualPuesto() {
+    const es165H = String(usuarioActual).toUpperCase() === "165H";
     const candidatos = Array.from(
       document.querySelectorAll("div, section, article, aside, span, p, label")
     );
     for (const el of candidatos) {
       if (el === document.body || el === document.documentElement) continue;
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim().toUpperCase();
-      if (txt === "ACTUAL PUESTO" || txt === "PUESTO ACTUAL") {
+      const coincidePuesto =
+        txt === "ACTUAL PUESTO" ||
+        txt === "PUESTO ACTUAL" ||
+        txt.includes("ACTUAL (PUESTO 13)") ||
+        txt.includes("META PODIO");
+
+      if (coincidePuesto && es165H) {
         const tarjeta =
           el.closest("[data-puesto], .actual-puesto, .puesto-actual, .card, .box, .panel") ||
           el.parentElement;
@@ -111,10 +118,21 @@
 
   function aplicarMarcaPorUsuario() {
     const esProintel = String(usuarioActual).toUpperCase() === "165H";
-    if (!document.body.dataset.textoOriginalHeader) {
-      const headerEl = document.querySelector("header, nav, .topbar, .navbar");
-      if (headerEl) {
-        document.body.dataset.textoOriginalHeader = headerEl.innerHTML;
+
+    const elementos = Array.from(
+      document.querySelectorAll("span, div, p, a, badge, label, strong")
+    );
+    for (const el of elementos) {
+      if (el.id === "badgeMarcaEmpresaUsuario") continue;
+      if (el.children.length > 0) continue;
+      const txt = (el.textContent || "").replace(/\s+/g, " ").trim().toUpperCase();
+      if (esProintel && /CONTRUDEPORT\s*[·\-–—]?\s*ZONA\s*CENTRO/i.test(txt)) {
+        el.style.display = "none";
+        el.classList.add("hidden");
+      } else if (!esProintel && el.dataset.ocultadoPor165h === "1") {
+        el.style.display = "";
+        el.classList.remove("hidden");
+        delete el.dataset.ocultadoPor165h;
       }
     }
 
@@ -124,14 +142,17 @@
       if (!nodo.parentElement) continue;
       if (nodo.parentElement.closest("script, style, textarea, input")) continue;
       const original = nodo.nodeValue || "";
-      if (esProintel && /CONTRUDEPORT\s+ZONA\s+CENTRO/i.test(original)) {
-        nodo.nodeValue = original.replace(/CONTRUDEPORT\s+ZONA\s+CENTRO/gi, "PROINTEL");
+      if (esProintel && /CONTRUDEPORT\s*[·\-–—]?\s*ZONA\s*CENTRO/i.test(original)) {
+        nodo.nodeValue = original.replace(
+          /CONTRUDEPORT\s*[·\-–—]?\s*ZONA\s*CENTRO/gi,
+          "PROINTEL"
+        );
       }
     }
 
     const badgeMarca = document.getElementById("badgeMarcaEmpresaUsuario");
     if (badgeMarca) {
-      badgeMarca.textContent = esProintel ? "PROINTEL" : "CONTRUDEPORT ZONA CENTRO";
+      badgeMarca.textContent = esProintel ? "PROINTEL" : "CONTRUDEPORT · ZONA CENTRO";
     }
   }
 
@@ -164,7 +185,11 @@
       }
     }
 
-    if (badgeUsuarioActivo && badgeUsuarioActivo.parentElement && !document.getElementById("badgeMarcaEmpresaUsuario")) {
+    if (
+      badgeUsuarioActivo &&
+      badgeUsuarioActivo.parentElement &&
+      !document.getElementById("badgeMarcaEmpresaUsuario")
+    ) {
       const bMarca = document.createElement("span");
       bMarca.id = "badgeMarcaEmpresaUsuario";
       bMarca.className =
@@ -172,7 +197,7 @@
       bMarca.textContent =
         String(usuarioActual).toUpperCase() === "165H"
           ? "PROINTEL"
-          : "CONTRUDEPORT ZONA CENTRO";
+          : "CONTRUDEPORT · ZONA CENTRO";
       badgeUsuarioActivo.parentElement.insertBefore(bMarca, badgeUsuarioActivo.nextSibling);
     }
   }
@@ -684,10 +709,6 @@
       otRaw = otRaw.replace(/^["']+|["']+$/g, "").trim();
       if (!otRaw || /^(NAN|NULL|ORDEN DE TRABAJO)$/i.test(otRaw)) continue;
 
-      const numSol = extraerNumeroSolicitud(otRaw);
-      if (!numSol || vistos.has(numSol)) continue;
-      vistos.add(numSol);
-
       const idTec = obtenerValorColumna(f, ["Identificador Tecnico", "Identificador Técnico", "COD_TEC"]);
       const tecRaw = obtenerValorColumna(f, ["Tecnico", "Técnico", "Recurso"]);
       const tecnico = (
@@ -697,6 +718,11 @@
         tecRaw ||
         "SIN_ASIGNAR"
       ).toUpperCase();
+
+      const numSolBase = extraerNumeroSolicitud(otRaw) || otRaw.toUpperCase();
+      const claveUnica = `${tecnico}__${numSolBase}`;
+      if (vistos.has(claveUnica)) continue;
+      vistos.add(claveUnica);
 
       const posRaw = obtenerValorColumna(f, ["Posicion", "Posición", "Orden Ruta", "Secuencia"]);
       const posNum = posRaw && !isNaN(parseInt(posRaw, 10)) ? parseInt(posRaw, 10) : null;
@@ -723,7 +749,7 @@
 
       ordenesEta.push({
         orden_trabajo: otRaw.toUpperCase(),
-        numero_solicitud: numSol,
+        numero_solicitud: numSolBase,
         tecnico_eta: tecnico,
         posicion_ruta: posicionRuta,
         estado_eta_raw: estadoEtaRaw,
@@ -1630,7 +1656,13 @@
               !estaSuspendida &&
               (ord.iniciada_en_eta || esEstadoIniciadoEta(ord.estado_eta_raw))
           );
-          return { ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada };
+          const esCitaProg = Boolean(
+            !estaCerrada &&
+              !estaSuspendida &&
+              !estaIniciada &&
+              ord.estado_operativo === "CITA_PROGRAMADA"
+          );
+          return { ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada, esCitaProg };
         });
 
         const cerradasCount = bloquesCalculados.filter((b) => b.estaCerrada).length;
@@ -1666,7 +1698,7 @@
         );
 
         const bloquesOrdenes = bloquesCalculados
-          .map(({ ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada }) => {
+          .map(({ ord, hIni, hFin, estaCerrada, estaSuspendida, estaIniciada, esCitaProg }) => {
             const leftPct = Math.max(
               0,
               Math.min(94, ((hIni - horaInicioDia) / rangoHoras) * 100)
@@ -1685,10 +1717,12 @@
               colorClase = "bg-rose-700 text-white border-rose-950";
               prefijoEstado = "■ SUSP ";
             } else if (estaIniciada) {
-              colorClase = "bg-amber-500 text-slate-950 border-amber-700 ring-2 ring-amber-300";
+              colorClase = "bg-yellow-300 text-slate-950 border-yellow-600 ring-2 ring-yellow-200";
               prefijoEstado = "▶ INIC ";
             } else if (ord.alertas.includes("CORCO") || ord.alertas.includes("POMPX")) {
               colorClase = "bg-orange-600 text-white border-orange-800";
+            } else if (esCitaProg) {
+              colorClase = "bg-sky-600 text-white border-sky-800";
             } else if (ord.posicion_ruta !== null) {
               colorClase = "bg-indigo-600 text-white border-indigo-800";
             }
@@ -1697,11 +1731,18 @@
               ? `#${ord.posicion_ruta} · ${ord.numero_solicitud}`
               : ord.numero_solicitud;
             const etiquetaPos = `${prefijoEstado}${baseLabel}`;
+            const estadoRealTooltip = estaCerrada
+              ? "COMPLETADA"
+              : estaSuspendida
+              ? "SUSPENDIDA"
+              : estaIniciada
+              ? "INICIADA"
+              : "PENDIENTE";
 
             return `
-              <div title="${escaparHtml(etiquetaPos)} (${escaparHtml(
-              ord.estado_eta_raw
-            )}) · ${escaparHtml(ord.dilo_label)}"
+              <div title="${escaparHtml(etiquetaPos)} · Estado ETA: ${escaparHtml(
+              estadoRealTooltip
+            )} (${escaparHtml(ord.estado_eta_raw)}) · ${escaparHtml(ord.dilo_label)}"
                 style="left:${leftPct}%; width:${widthPct}%;"
                 class="absolute top-1.5 bottom-1.5 px-1.5 rounded border text-[10px] font-bold truncate flex items-center ${colorClase}">
                 ${escaparHtml(etiquetaPos)}
@@ -1805,7 +1846,7 @@
       }</span>`;
     }
     if (orden.iniciada_en_eta) {
-      return `<span class="badge-alerta bg-amber-500 text-slate-950 font-extrabold">▶ INICIADA${
+      return `<span class="badge-alerta bg-yellow-300 text-slate-950 border border-yellow-600 font-extrabold">▶ INICIADA${
         orden.posicion_ruta ? ` · #${escaparHtml(orden.posicion_ruta)}` : ""
       }</span>`;
     }
@@ -1902,7 +1943,7 @@
           : o.suspendida_en_eta || o.estado_operativo === "POMPX"
           ? "bg-red-50/50 hover:bg-red-50"
           : o.iniciada_en_eta
-          ? "bg-amber-50/50 hover:bg-amber-50"
+          ? "bg-yellow-50/60 hover:bg-yellow-50"
           : o.posicion_ruta !== null
           ? "bg-indigo-50/40 hover:bg-indigo-50/80"
           : "hover:bg-slate-50";
